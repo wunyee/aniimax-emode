@@ -3,7 +3,7 @@
 //! This is the main entry point for the production optimization tool.
 //! Run with `--help` to see all available options.
 
-use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser};
+use clap::{CommandFactory, FromArgMatches, Parser};
 use std::error::Error;
 use std::path::Path;
 
@@ -42,7 +42,7 @@ const WORKER_FACILITIES: [&str; 17] = [
 #[command(name = "aniimax")]
 #[command(author, version, about = "Optimize production paths for currency generation in Aniimo Homeland", long_about = None)]
 struct Args {
-    /// Display language: en or ru
+    /// Display language: en or zh-tw
     #[arg(long, value_enum, default_value_t = Language::En)]
     language: Language,
 
@@ -187,28 +187,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let argv: Vec<String> = std::env::args().collect();
     let requested = argv.windows(2).find(|pair| pair[0] == "--language").map(|pair| pair[1].as_str())
         .or_else(|| argv.iter().find_map(|arg| arg.strip_prefix("--language=")));
-    let language = if requested == Some("ru") { Language::Ru } else { Language::En };
-    let language = if requested.is_some_and(zh_tw::is_code) { Language::ZhTw } else { language };
+    let language = if requested.is_some_and(zh_tw::is_code) { Language::ZhTw } else { Language::En };
     let mut command = Args::command();
-    if language == Language::Ru {
-        command = command.about(language.text("Optimize production paths for currency generation in Aniimo Homeland").to_owned())
-            .help_template("{about-with-newline}\nИспользование: {usage}\n\nПараметры:\n{options}")
-            .disable_help_flag(true)
-            .disable_version_flag(true)
-            .arg(Arg::new("help").short('h').long("help").action(ArgAction::Help).help("Показать справку"))
-            .arg(Arg::new("version").short('V').long("version").action(ArgAction::Version).help("Показать версию"));
-        let helps: Vec<_> = command.get_arguments().filter_map(|arg| arg.get_help().map(|help| (arg.get_id().clone(), help.to_string()))).collect();
-        for (id, help) in helps {
-            command = command.mut_arg(id, |arg| arg.help(language.text(&help).to_owned()));
-        }
-        if argv.iter().any(|arg| arg == "--help" || arg == "-h") {
-            print!("{}", command.render_long_help().to_string()
-                .replace("[OPTIONS]", "[ПАРАМЕТРЫ]")
-                .replace("[default:", "[по умолчанию:")
-                .replace("[possible values:", "[доступные значения:"));
-            return Ok(());
-        }
-    }
     if language == Language::ZhTw {
         command = zh_tw::localize_command(command);
         if argv.iter().any(|arg| arg == "--help" || arg == "-h") {
@@ -223,28 +203,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 std::process::exit(0);
             }
             eprint!("{}", zh_tw::error_text(error.to_string()));
-            std::process::exit(error.exit_code());
-        }
-        if language == Language::Ru {
-            if error.exit_code() == 0 {
-                print!("{error}");
-                std::process::exit(0);
-            }
-            eprint!("{}", error.to_string()
-                .replace("error:", "ошибка:")
-                .replace("the following required arguments were not provided:", "не указаны обязательные аргументы:")
-                .replace("a value is required for", "для параметра требуется значение")
-                .replace("invalid value", "недопустимое значение")
-                .replace(" for '", " для '")
-                .replace("invalid float literal", "некорректное число")
-                .replace("invalid digit found in string", "некорректная цифра в числе")
-                .replace("value must be in range", "значение должно быть в диапазоне")
-                .replace(" is not in ", " не входит в диапазон ")
-                .replace("unexpected argument", "неизвестный параметр")
-                .replace(" found", " обнаружен")
-                .replace("Usage:", "Использование:")
-                .replace("For more information, try '--help'.", "Подробнее: '--help'.")
-                .replace("[OPTIONS]", "[ПАРАМЕТРЫ]"));
             std::process::exit(error.exit_code());
         }
         error.exit()
@@ -285,8 +243,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!();
     println!("{}", args.language.text("Configuration:"));
     let target_label = match (args.language, args.currency.as_str()) {
-        (Language::Ru, "wood_blocks") => "Wood Blocks",
-        (Language::Ru, "mineral_sand") => "Mineral Sand",
         (Language::ZhTw, "wood_blocks") => "Wood Blocks",
         (Language::ZhTw, "mineral_sand") => "Mineral Sand",
         (_, currency) => currency,

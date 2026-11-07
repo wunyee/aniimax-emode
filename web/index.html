@@ -385,52 +385,48 @@
                         <div id="aniimo-lineup"></div>
                     </div>
 
-                    <div class="card production-steps" id="improve-card" style="display: none;">
-                        <h2>Opportunities</h2>
-                        <div id="improve-list"></div>
+                    <div class="card production-steps" id="planting-card" style="display: none;">
+                        <h2><span class="step-num">1</span>Planting Plan</h2>
+                        <p class="hint">What to grow on your Farmland and Woodland, and what each crop is made into.</p>
+                        <div id="planting-plan"></div>
                     </div>
 
                     <div class="card production-steps" id="seed-card" style="display: none;">
-                        <h2>Seeds to Plant</h2>
+                        <h2><span class="step-num">2</span>Seeds to Plant</h2>
                         <p class="hint" id="seed-card-unit"></p>
                         <div class="seed-table" id="seed-table"></div>
                     </div>
 
+                    <div class="card production-steps" id="facility-card">
+                        <h2><span class="step-num">3</span>Facility Plan</h2>
+                        <p class="hint">Every facility you have, in the order the RV levels unlock them, one row per unit. Greyed-out units aren't used by this plan: set them to whatever you like.</p>
+                        <details class="explain">
+                            <summary>How to read this</summary>
+                            <p>In the Aniimo column, each circle is an ability in its game color with the Aniimo level inside; a ring means the plan counts on the facility's personality bonus. Hover a circle for details. ⚡ means the unit runs on electricity and needs no Aniimo.</p>
+                        </details>
+                        <div id="facility-plan-container" class="facilities-container"></div>
+                    </div>
+
+                    <div class="card production-steps" id="rotation-card" style="display: none;">
+                        <h2><span class="step-num">4</span>Switching Plan</h2>
+                        <div id="rotation-plan" class="facilities-container"></div>
+                    </div>
+
+                    <div class="card production-steps" id="environment-card" style="display: none;">
+                        <h2><span class="step-num">5</span>Environment Buildings</h2>
+                        <p class="hint">Where to put each Heat Furnace, Cooling Unit and Sunlamp, what to set it to, and which plots go inside its coverage.</p>
+                        <div id="environment-plan" class="facilities-container"></div>
+                    </div>
+
                     <div class="card production-steps" id="profit-card" style="display: none;">
-                        <h2>Profit by Product</h2>
+                        <h2><span class="step-num">6</span>Profit by Product</h2>
                         <p class="hint">Net of seed costs.</p>
                         <div id="profit-breakdown"></div>
                     </div>
 
-                    <div class="card production-steps">
-                        <h2>What Each Facility Should Do</h2>
-                        <details class="explain">
-                            <summary>How to read this</summary>
-                            <p>Each row is one product; a facility split between several products gets a row for each. Crops that need a growing environment are grouped by the Heat Furnace, Cooling Unit or Sunlamp setting that covers them, with its layout. Everything else is grouped like the facility list.</p>
-                            <p>In the Aniimo column, each circle is an ability in its game color with the Aniimo level inside; a ring means the plan counts on the facility's personality bonus. Hover a circle for details.</p>
-                        </details>
-                        <!-- Populated by app.js's renderFacilityPlan(): one section per
-                             environment mode in use (Cool/Warm/Freeze/Scorching/Adequate) first,
-                             then one table per facility category (Materials / Environment /
-                             Materials Processing) for everything else. -->
-                        <div id="facility-plan-container" class="facilities-container"></div>
-                    </div>
-
-                    <div class="card production-steps" id="layout-card" style="display: none;">
-                        <h2>Homeland Layout</h2>
-                        <p class="hint" id="layout-summary"></p>
-                        <details class="explain">
-                            <summary>How it's laid out</summary>
-                            <p>Every finished batch is carried to the Storage Unit (SU), so each facility is placed by its trips per hour times its straight-line distance to it: the busiest sit closest, idle ones go to the edge. Each environment building's plots can go anywhere its coverage still reaches them, so they sit on its Storage Unit side. No covered plot reaches another building's coverage, and a crop that needs an environment but is grown without one stays out of all of it, so every crop keeps the temperature the plan gave it. Crops that need no environment can go anywhere. Everything stays within the plots your RV level has open (each 20 by 15 tiles; in Advanced mode, the lowest RV level that allows what you entered), and the Storage Unit goes wherever the walking comes out least. Hover or tap a facility for its trips and distance. The diagram plays the homeland out in sped-up game time from when everything is set up: each finished batch goes to the Storage Unit (carrying takes no time here), and a recipe starts only once what it takes is there. A ring on each facility shows its batch, amber while it waits for materials. This is a close-packed arrangement worked out step by step, not a proven shortest one.</p>
-                        </details>
-                        <div class="layout-controls">
-                            <span class="layout-toggles">
-                                <label class="layout-whole"><input type="checkbox" id="layout-whole"> Show the whole homeland</label>
-                                <label class="layout-whole"><input type="checkbox" id="layout-sim-on" checked> Simulate</label>
-                            </span>
-                            <span class="layout-sim" id="layout-sim" hidden><span id="layout-clock">0h 00m</span><button type="button" class="toggle-button small" id="layout-replay">Replay</button></span>
-                        </div>
-                        <div class="layout-diagram" id="layout-diagram"></div>
+                    <div class="card production-steps" id="improve-card" style="display: none;">
+                        <h2>Opportunities</h2>
+                        <div id="improve-list"></div>
                     </div>
 
                     <div class="card production-steps" id="goal-section">
@@ -613,14 +609,16 @@
 
                 <h3>Understanding the Results</h3>
                 <ul>
-                    <li><strong>Aniimo Team</strong>: which Aniimo to keep on your homeland, for the fastest setup (Best) or the least you can get by with (Minimum). <strong>My Aniimo</strong> plans with the Aniimo you list instead and shows what each one does. Open it for the full list.</li>
                     <li><strong>Level-Up</strong>: how soon you'll have everything the level-up costs, and how fast each cost comes in (pick the unit at the top of that column). The slowest one is in bold. Surplus is what's left over when it's ready, such as extra Home Coins or ore.</li>
                     <li><strong>Your Rates</strong>: with Priorities, what the plan makes of each priority in your order, then Home Coins from what's left, per second, minute, hour or day.</li>
-                    <li><strong>Seeds to Plant</strong>: the seeds your Farmland and Woodland go through and what they cost, in total until the level-up with Level up, or at the chosen rate with Priorities.</li>
-                    <li><strong>Profit by Product</strong>: with Level up, what each product earns per hour and in total until the level-up is ready.</li>
-                    <li><strong>What Each Facility Should Do</strong>: what to set each facility to, all running at once. Recipes tagged "unverified" haven't been checked in game yet.</li>
+                    <li><strong>Aniimo Team</strong>: which Aniimo to keep on your homeland, for the fastest setup (Best) or the least you can get by with (Minimum). <strong>My Aniimo</strong> plans with the Aniimo you list instead and shows what each one does. Open it for the full list.</li>
+                    <li><strong>1. Planting Plan</strong>: what to grow on how many Farmland and Woodland plots, and what each crop is made into.</li>
+                    <li><strong>2. Seeds to Plant</strong>: the seeds your Farmland and Woodland go through and what they cost, in total until the level-up with Level up, or at the chosen rate with Priorities.</li>
+                    <li><strong>3. Facility Plan</strong>: every facility you have, in the order the RV levels unlock them, and what each unit should make. Units the plan doesn't use are greyed out. Recipes tagged "unverified" haven't been checked in game yet.</li>
+                    <li><strong>4. Switching Plan</strong>: with "Switch recipes by hand", when each Woodworking Bench and Chimney Kiln changes tier.</li>
+                    <li><strong>5. Environment Buildings</strong>: where each Heat Furnace, Cooling Unit and Sunlamp goes, its setting, and the plots inside its coverage.</li>
+                    <li><strong>6. Profit by Product</strong>: what each product earns per hour, and with Level up in total until the level-up is ready.</li>
                     <li><strong>Opportunities</strong>: changes within your reach (a recipe to unlock, an Aniimo level, and in Advanced mode a module or facility) ranked by how much they'd improve the plan.</li>
-                    <li><strong>Homeland Layout</strong>: where to put each facility so the busiest are nearest the Storage Unit.</li>
                     <li><strong>Set a Goal</strong>: with Priorities, how long it takes to reach a target amount of Home Coins or any priority that's on, and what else you'll have by then.</li>
                 </ul>
             </div>

@@ -30,7 +30,7 @@ Updated for the full release, with a joint LP-based facility-allocation engine f
 - **Aniimo Recommendations**: Every plan is solved for the Best Aniimo (the level you have of each ability, with each facility's personality) and the Minimum (the lowest ability level each recipe accepts), and lists the team it needs: each ability, level and personality, and how many it takes to keep up with the work (Farmland and Woodland jobs included), checked against how many Aniimo your RV level allows. An Aniimo carries four personalities at once, one from each opposed pair (I/E Instinctive-Energetic, N/S Nimble-Practical, F/T Faithful-Tenacious, P/J Playful-Judicious), so one can hold the bonus at several facilities as long as none of them want opposites and it has hours to spare. Times follow the game's Efficiency: 100% at the level a recipe needs (one workload a second at a processor, 1.25 or 1.5 on a gathering facility's level-2 or level-3 recipe); at a processor, 300% one level above, then +100% per level; at a gathering facility each level above adds half a workload a second, reading as +50% on a level-1 recipe, +40% on a level-2 one and +33% on a level-3 one; the personality bonus adds 20%
 - **My Aniimo**: Plan with the Aniimo you actually have: list each kind with how many, its abilities and levels, and its personalities. Each works what its abilities allow for the hours it has, environment buildings and resident facilities take one Aniimo each, and the plan shows what every Aniimo does
 - **Opportunities**: After each plan, the changes within your reach (a recipe to unlock, a higher Aniimo level, and in Advanced mode a module or facility) are solved and ranked by how much they'd improve it
-- **Homeland Layout**: Places every facility within your open plots so the busiest are nearest the Storage Unit, keeping each environment building's plots in its coverage and other crops out of it
+- **Results in Build Order**: After the level-up time and the Aniimo team, the plan reads in the order you'd set your homeland up: what to plant and what each crop is made into, the seeds it takes, every facility unit in unlock order (greyed out where the plan leaves it free), the Woodworking Bench and Chimney Kiln switching plan, where the environment buildings go, and the profit by product
 - **Progress Card**: Shows each solve as it runs and whether it proved its answer the best
 - **Item Upgrade Modules**: Support for module-unlocked items (Ecological, Kitchen, Resource Detector, Crafting)
 
@@ -584,7 +584,7 @@ cargo doc --open
 
 ### Languages
 
-The web language selector and CLI `--language en|ru|zh-tw` use English by default. English UI text is the source; `web/locales/en.json` inventories its phrases for translation checks, `web/locales/ru.json` maps them to Russian, and `web/locales/zh-TW.json` maps them to Traditional Chinese. CLI input stays in English: flags and values such as `--currency coins` do not change, only the output does. Keep facility, item, and solver identifiers in English; translation happens only when results are displayed.
+The web language selector and CLI `--language en|zh-tw` offer English and Traditional Chinese. English UI text is the source; `web/locales/en.json` inventories its phrases for translation checks, and `web/locales/zh-TW.json` maps them to Traditional Chinese. CLI input stays in English: flags and values such as `--currency coins` do not change, only the output does. Keep facility, item, and solver identifiers in English; translation happens only when results are displayed.
 
 `zh-TW.json` also holds templates for phrases that the web app builds at runtime, such as `{n}× {item}` and `Unlock {item}`. These keys are not in `en.json`. zh-TW also uses its own rules in `languageRules` in `web/i18n.js`: it splits an unknown phrase at line breaks, ` · ` and `, ` as well, and it joins list items with `、`. Other languages keep the default rules.
 
@@ -675,8 +675,6 @@ web/
   app.js             - Page logic, including the facility recipe reference modal
   style.css          - Styling
   worker.js          - Web Worker running the wasm module and HiGHS
-  layout.js          - Homeland layout: places facilities around the Storage Unit
-  layout-worker.js   - Web Worker running the layout
   vendor/highs/      - HiGHS solver compiled to WebAssembly (MIT license)
   pkg/               - Built WASM module (generated)
 tests/

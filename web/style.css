@@ -830,8 +830,7 @@ tbody tr:first-child td {
     pointer-events: none;
 }
 
-.env-plot:hover rect,
-.layout-piece:hover > rect {
+.env-plot:hover rect {
     fill-opacity: 1;
     stroke: currentColor;
 }
@@ -2210,25 +2209,6 @@ tr:hover .skip-row,
     margin-top: 0.5rem;
 }
 
-.seed-table table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.85rem;
-}
-
-.seed-table th {
-    text-align: left;
-    font-weight: 500;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    padding: 0.2rem 0.5rem 0.2rem 0;
-}
-
-.seed-table td {
-    padding: 0.25rem 0.5rem 0.25rem 0;
-    border-top: 1px solid var(--border);
-}
-
 .seed-table tfoot td {
     font-weight: 600;
 }
@@ -2610,111 +2590,6 @@ tr:hover .skip-row,
     font-size: 0.8rem;
 }
 
-/* Homeland layout. */
-.layout-diagram {
-    margin-top: 0.75rem;
-    overflow: auto;
-}
-
-.layout-svg {
-    width: 100%;
-    max-height: 90vh;
-    display: block;
-}
-
-.layout-whole {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
-    cursor: pointer;
-}
-
-.layout-svg text {
-    text-anchor: middle;
-    dominant-baseline: central;
-    fill: var(--text);
-    font-weight: 600;
-    pointer-events: none;
-}
-
-.layout-storage {
-    fill: var(--accent);
-    stroke: var(--text);
-    stroke-width: 0.08;
-}
-
-.layout-svg .layout-storage-text {
-    fill: var(--bg, #111);
-}
-
-/* Deliveries to the Storage Unit (see "Deliveries" in app.js): a piece's line shows once its
-   first batch is in. */
-.layout-flow-line {
-    stroke: var(--accent);
-    stroke-opacity: 0;
-    stroke-width: 0.07;
-    transition: stroke-opacity 0.4s;
-}
-
-.layout-flow-line.live {
-    stroke-opacity: 0.35;
-}
-
-.layout-dot {
-    fill: var(--accent);
-}
-
-/* A piece's batch: the fill goes round as it works, and the ring turns amber while it waits for
-   materials. */
-.layout-ring circle {
-    fill: none;
-    stroke-width: 0.12;
-}
-
-.layout-ring .ring-track {
-    stroke: var(--bg);
-    stroke-opacity: 0.55;
-}
-
-.layout-ring .ring-fill {
-    stroke: var(--text);
-}
-
-.layout-ring.waiting .ring-track {
-    stroke: var(--warning);
-    stroke-opacity: 0.9;
-}
-
-.layout-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-top: 0.6rem;
-}
-
-.layout-toggles {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1rem;
-}
-
-.layout-diagram.no-sim .layout-flows,
-.layout-diagram.no-sim .layout-rings {
-    display: none;
-}
-
-.layout-sim {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-}
-
 /* Progress card under the button: each step of working out a plan. */
 .solve-progress {
     margin-top: 0.75rem;
@@ -2779,38 +2654,6 @@ tr:hover .skip-row,
     .step-spinner {
         animation-duration: 2.4s;
     }
-}
-
-/* Homeland plots in the layout: open ones outlined and numbered, the rest hatched. */
-.layout-plot rect {
-    fill: none;
-    stroke: var(--text-muted);
-    stroke-opacity: 0.6;
-    stroke-width: 0.12;
-}
-
-/* Locked plots: red, hatched, outlined and labelled in red. */
-.layout-plot.locked rect {
-    fill: url(#layout-locked);
-    stroke: #ef4444;
-    stroke-opacity: 1;
-}
-
-.layout-svg .layout-plot.locked text {
-    fill: #ef4444;
-}
-
-.layout-svg .layout-plot text {
-    text-anchor: start;
-    dominant-baseline: hanging;
-    fill: var(--text-muted);
-    font-weight: 600;
-}
-
-.layout-hatch {
-    stroke: #ef4444;
-    stroke-opacity: 0.3;
-    stroke-width: 0.12;
 }
 
 /* My Aniimo: one card per kind of Aniimo the player has. */
@@ -2969,6 +2812,7 @@ tr:hover .skip-row,
 
 .tip-detail {
     margin-top: 0.1rem;
+    white-space: pre-line;
 }
 
 .tip-stats {
@@ -3161,10 +3005,6 @@ tr:hover .skip-row,
     100% { stroke-opacity: 0.95; }
 }
 
-.layout-emode-piece rect {
-    filter: drop-shadow(0 0 1px rgba(250, 204, 21, 0.4));
-}
-
 /* The suggested lineup: at the bottom of the team card, closed until opened, read like the team
    table once it is. */
 .team-lineup {
@@ -3232,4 +3072,99 @@ tr:hover .skip-row,
     .team-table td:first-child {
         min-width: 0;
     }
+}
+
+/* The results' build steps (Planting Plan, Seeds to Plant, ...), numbered in the order shown
+   (see numberResultSteps in app.js). */
+.step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5em;
+    height: 1.5em;
+    margin-right: 0.5em;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.8em;
+    font-weight: 700;
+    vertical-align: 0.1em;
+}
+
+/* Planting plan: each path a crop takes to what's sold, one per line. */
+.made-into {
+    display: block;
+}
+
+.planting-total {
+    margin-top: 0.5rem;
+}
+
+/* Facility plan: a unit this plan doesn't use. */
+.unused-note {
+    font-style: italic;
+}
+
+/* The switching plan's card already names it. */
+#rotation-plan .facility-category-title {
+    display: none;
+}
+
+.power-map .env-unit {
+    margin-top: 0.5rem;
+}
+
+/* A link to the results card that says more (see jumpLink in app.js). */
+.jump-link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.jump-link:hover {
+    text-decoration-thickness: 2px;
+}
+
+.card {
+    scroll-margin-top: 1rem;
+}
+
+/* A product's name in the results: hover or tap it for its recipe (see recipeName in app.js). */
+.recipe-tip {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--text-muted);
+    text-underline-offset: 3px;
+    cursor: help;
+}
+
+/* A row's purpose (see prettyReason in app.js): its parts and the products in it written with
+   the page language's own separators. */
+.reason-lead {
+    margin-right: 0.3em;
+}
+
+.list-sep::after {
+    content: ", ";
+}
+
+.reason-sep::after {
+    content: "; ";
+}
+
+:lang(zh-TW) .reason-lead {
+    margin-right: 0;
+}
+
+:lang(zh-TW) .list-sep::after {
+    content: "、";
+}
+
+:lang(zh-TW) .reason-sep::after {
+    content: "；";
 }

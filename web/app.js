@@ -4,7 +4,7 @@ import { currentLocale, sourceAttribute, translate } from './i18n.js';
 import './math-translation.js';
 
 import {
-    FACILITIES, FACILITY_CATEGORIES, FACILITY_CATEGORY_BY_NAME, FACILITY_FOOTPRINTS, HOMELAND_PLOTS, HOMELAND_PLOT_SIZE,
+    FACILITIES, FACILITY_CATEGORIES, FACILITY_FOOTPRINTS,
     MAX_HOME_LEVEL, ANIIMO_MAX, simpleSetup,
     LEVEL_UP_COSTS, LEVEL_UP_CHAINS, SPECIAL_RECIPES, SEASONS, seasonAt, seasonById, ANIIPOD_TIERS, PERSONALITY_PAIRS, personalityLetter, opposedPersonality, recipeFamily,
     FACILITY_WATTS_PER_LEVEL, facilityWatts, DEFAULT_GENERATOR_WATTS, GENERATOR_WATTS_BY_HOME_LEVEL, GENERATOR_CAPACITY_OPTIONS,
@@ -797,7 +797,7 @@ function getPersistedFieldIds() {
         'mode-simple', 'mode-advanced', 'home-level',
         'ecological-module-level', 'kitchen-module-level',
         'resource-detector-level', 'crafting-module-level',
-        'rate-unit', 'season-on', 'season-id', 'layout-sim-on', 'season-currency-per-day',
+        'rate-unit', 'season-on', 'season-id', 'season-currency-per-day',
         'aniimo-best', 'aniimo-minimum', 'aniimo-custom',
         'power-grid-rate', 'emode-simple-on', 'simple-power-grid-rate',
         'generator-capacity', 'simple-generator-capacity', 'level-up-exp', 'level-up-aniipods', 'rotate-tiers', 'rotate-hours',
@@ -1199,7 +1199,7 @@ function stopRanking() {
 }
 
 // How many workers share the ranking: up to six, leaving cores for the page, the plan's own worker
-// and the layout's.
+// and the page.
 const RANK_WORKERS = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 3));
 
 // What a change is measured by: level-up time for a level-up plan that can be worked toward,
@@ -1580,635 +1580,16 @@ function improvementsChecked(best, status, open) {
         .join('')}</details>`;
 }
 
-// --- Homeland layout -------------------------------------------------------------------
-// The whole homeland around one Storage Unit (see layout.js): each finished batch is carried
-// there, so the busiest facilities sit closest. Environment buildings keep the plots they cover
-// exactly as planned, moving as one block. Facilities with no known size are left out and named.
-
-// Trips per hour for each unit of a plan row: one per finished batch.
-function tripsPerUnit(step) {
-    if (step.status !== 'producing' || !step.cycle_time || !step.facility_count) return 0;
-    const busy = step.busy_units ?? step.facility_count;
-    return (busy / step.cycle_time / step.facility_count) * 3600;
-}
-
-// Whether a crop needs a growing environment: grown without one, a building's temperature
-// would change it. Crops that need none grow the same anywhere.
-const needsEnvironment = item => !!recipeIndex.find(r => r.name === item)?.environment;
-
-// The plan as pieces for `layOut`: environment blocks, then one piece per other facility unit,
-// then the Crackle Generator and its poles. Idle units and what the plan doesn't use aren't laid out.
-function homelandPieces(plan, input) {
-    const pieces = [];
-    const unplaced = new Set();
-    const steps = (plan.coin_items || []).filter(s => s.facility);
-    const envSteps = steps.filter(s => s.environment && s.status === 'producing');
-    const assignments = plan.environment_assignments || [];
-
-    // Environment blocks, grouped as the plan's own maps are (see `renderFacilityPlan`).
-    const units = [];
-    ENVIRONMENT_MODE_ORDER.forEach(mode => {
-        const rows = envSteps.filter(s => s.environment === mode);
-        if (rows.length) splitByEnvironmentUnit(rows, assignments.filter(a => a.mode === mode)).forEach(unit => units.push({ mode, unit }));
-    });
-    const blocks = new Map();
-    units.forEach(({ mode, unit }, i) => {
-        const key = unit.partner ? `${unit.building}|${unit.partner.join(',')}|${i}` : `#${i}`;
-        // A pair's zones are one place: gather them under the first zone that names the pair.
-        const pairKey = unit.partner ? [...blocks.keys()].find(k => k.startsWith(`${unit.building}|${unit.partner.join(',')}|`) && !blocks.get(k).parts.some(part => part.zone === unit.zone)) : null;
-        const block = blocks.get(pairKey) || { mode, unit, parts: [] };
-        block.parts.push({ zone: unit.zone ?? 0, layout: unit.layout, rows: unit.rows });
-        blocks.set(pairKey || key, block);
-    });
-    const placedInBlocks = {};
-    // Each is a cluster for `layOut`: its buildings, and the plots they cover, which may go
-    // anywhere in their zone.
-    blocks.forEach(({ mode, unit, parts }) => {
-        const size = environmentBuildingSize(unit.building);
-        const buildings = [{ x: 0, y: 0, w: size, h: size, facility: unit.building, mode: unit.pairModes ? unit.pairModes[0] : mode, building: true }];
-        if (unit.partner) {
-            const partnerSize = environmentBuildingSize(unit.partner[0]);
-            buildings.push({ x: unit.partner[1], y: unit.partner[2], w: partnerSize, h: partnerSize, facility: unit.partner[0], mode: unit.pairModes ? unit.pairModes[1] : mode, building: true });
-        }
-        const plots = [];
-        const planned = [];
-        parts.forEach(({ zone, layout, rows }) => {
-            // Each plot in this zone gets one of the crops planned for its facility here.
-            const crops = {};
-            rows.forEach(r => {
-                for (let n = 0; n < r.facility_count; n++) (crops[r.facility] ||= []).push({ crop: r.item_name, trips: tripsPerUnit(r), cycle: r.cycle_time });
-            });
-            layout.forEach(p => {
-                const crop = (crops[p.facility] || []).shift() || { crop: null, trips: 0 };
-                plots.push({ w: p.size, h: p.size, weight: crop.trips, cycle: crop.cycle, zone: unit.partner ? zone : 0, facility: p.facility, crop: crop.crop });
-                planned.push({ x: p.x, y: p.y });
-                placedInBlocks[`${p.facility}|${crop.crop}`] = (placedInBlocks[`${p.facility}|${crop.crop}`] || 0) + 1;
-            });
-        });
-        pieces.push({ cluster: true, buildings, plots, planned });
-    });
-
-    // Everything else the plan runs, one unit at a time (environment crops no map took count here
-    // too); idle units and what the plan doesn't use at all aren't laid out.
-    // Units shared between tiers once each, worth the trips of the time they give each tier.
-    sharedUnits(steps).forEach(unit => {
-        const footprint = FACILITY_FOOTPRINTS[unit.facility];
-        if (!footprint) return;
-        const jobs = unit.jobs.map(({ step, share }) => ({ item: step.item_name, cycle: step.cycle_time, rate: share / step.cycle_time }));
-        pieces.push({ members: [{ x: 0, y: 0, w: footprint[0], h: footprint[1], weight: jobs.reduce((sum, j) => sum + j.rate * 3600, 0), jobs, cycle: jobs[0].cycle, facility: unit.facility, crop: jobs[0].item, sensitive: false, is_emode: unit.is_emode }] });
-    });
-    steps.filter(step => step.status === 'producing' && !sharesUnits(step)).forEach(step => {
-        let n = step.facility_count;
-        if (step.environment && step.status === 'producing') {
-            const key = `${step.facility}|${step.item_name}`;
-            const taken = Math.min(n, placedInBlocks[key] || 0);
-            placedInBlocks[key] = (placedInBlocks[key] || 0) - taken;
-            n -= taken;
-        }
-        const footprint = FACILITY_FOOTPRINTS[step.facility];
-        if (!footprint) {
-            if (n > 0) unplaced.add(step.facility);
-            return;
-        }
-        for (let i = 0; i < n; i++) {
-            // A crop that needs an environment but is grown without one stays out of every
-            // coverage square, so no building's temperature changes it.
-            const growing = step.status === 'producing';
-            pieces.push({ members: [{ x: 0, y: 0, w: footprint[0], h: footprint[1], weight: tripsPerUnit(step), cycle: step.cycle_time, facility: step.facility, crop: growing ? step.item_name : null, sensitive: growing && needsEnvironment(step.item_name), is_emode: growing && !!step.is_emode }] });
-        }
-    });
-
-    // The Crackle Generators the plan keeps running (see `planGenerators`), when anything runs on
-    // them: placed first, with the units on them around (see `POWER_PENALTY` in layout.js); their
-    // poles come after (see `placePower`).
-    const electric = steps.filter(step => step.is_emode && step.status === 'producing');
-    if (electric.length) {
-        for (let g = planGenerators(electric); g > 0; g--) {
-            pieces.push({ members: [{ x: 0, y: 0, w: 2, h: 2, weight: 0, facility: 'Crackle Generator', generator: true, sensitive: false }] });
-        }
-        // About as many poles as the units' ground needs past what one generator's range holds
-        // (a unit only has to touch it, so some reach past), and one to spare; the layout takes
-        // back any it didn't need (see `placePower`).
-        const footprintArea = facility => (FACILITY_FOOTPRINTS[facility] || [2, 2]).reduce((a, b) => a * b, 1);
-        const ground = electric.filter(step => !sharesUnits(step)).reduce((sum, step) => sum + footprintArea(step.facility) * step.facility_count, 0)
-            + sharedUnits(electric).reduce((sum, unit) => sum + footprintArea(unit.facility), 0);
-        const poles = Math.min(POWER_POLE_COUNTS_BY_RV[layoutHomeLevel() - 1] ?? 0, Math.max(0, Math.ceil((ground - 120) / 35) + 1));
-        for (let p = 0; p < poles; p++) {
-            pieces.push({ members: [{ x: 0, y: 0, w: 1.5, h: 1.5, weight: 0, facility: 'Crackle Power Pole', powerPole: true, sensitive: false }] });
-        }
-    }
-
-    return { pieces, unplaced: [...unplaced] };
-}
-
-// Colors for the layout: crops and Aniimo materials as in the environment maps, the rest by
-// category.
-const LAYOUT_CATEGORY_COLORS = {
-    'Materials': '#8d8f5a',
-    'Aniimo Materials': '#5c9bd6',
-    'Materials Processing': '#8a7fc4',
-    'Environment': '#9aa0a8',
-};
-const layoutColor = m => {
-    if (m.generator || m.facility === 'Crackle Generator' || m.facility === 'Generator') return '#06b6d4';
-    if (m.powerPole || m.facility === 'Crackle Power Pole' || m.facility === 'Power Pole') return '#eab308';
-    return m.building
-        ? (ENVIRONMENT_MODE_COLORS[m.mode] || '#9aa0a8')
-        : ENVIRONMENT_FACILITY_COLORS[m.facility] || LAYOUT_CATEGORY_COLORS[FACILITY_CATEGORY_BY_NAME.get(m.facility)] || '#888888';
-};
-const initialsOf = name => {
-    if (name === 'Crackle Generator' || name === 'Generator') return '⚡GEN';
-    if (name === 'Crackle Power Pole' || name === 'Power Pole') return '⚡POLE';
-    return name.split(/[\s-]+/).map(w => w[0]).join('').toUpperCase();
-};
-
-let layoutRunId = 0;
-let layoutWorker = null;
-
-// Every plot of the homeland, `{ number, x, y, w, h }` in tiles, with the top left at the origin.
-function homelandPlots() {
-    return HOMELAND_PLOTS.flatMap((row, r) => row.map((number, c) => ({
-        number, x: c * HOMELAND_PLOT_SIZE.w, y: r * HOMELAND_PLOT_SIZE.h, w: HOMELAND_PLOT_SIZE.w, h: HOMELAND_PLOT_SIZE.h,
-    })));
-}
-
-// The RV level the layout is for: the one given in Simple mode, else the lowest that allows
-// everything entered (see `homeLevelCovering`).
+// The RV level the plan is for: the one given in Simple mode, else the lowest that allows
+// everything entered (see `homeLevelCovering`). The power map caps its poles by it.
 function layoutHomeLevel() {
     return isSimpleMode() ? selectedHomeLevel() : homeLevelCovering(lastPlanInput);
-}
-
-function attachLayoutHandlers() {
-    document.getElementById('layout-whole').addEventListener('change', (e) => {
-        layoutShowsWhole = e.target.checked;
-        if (lastLayout) drawLayout(lastLayout);
-    });
-    document.getElementById('layout-sim-on').addEventListener('change', () => {
-        if (lastLayout) drawLayout(lastLayout);
-    });
-    document.getElementById('layout-replay').addEventListener('click', () => {
-        if (layoutSim) resetLayoutSim(layoutSim);
-    });
-}
-
-function drawLayout(drawn) {
-    const diagram = document.getElementById('layout-diagram');
-    diagram.innerHTML = homelandSvg(drawn.layout, drawn.homeLevel);
-    // With the simulation off, the layout is drawn on its own.
-    const on = document.getElementById('layout-sim-on').checked;
-    diagram.classList.toggle('no-sim', !on);
-    const stock = new Map(planContext?.levelUp ? lastPlanInput?.level_up?.stock || [] : []);
-    startLayoutSim(on ? diagram.querySelector('.layout-svg') : null, layoutFlows(drawn.layout), stock);
-}
-
-function renderHomelandLayout(plan) {
-    const card = document.getElementById('layout-card');
-    if (!plan?.success || !lastPlanInput) {
-        card.style.display = 'none';
-        return;
-    }
-    const runId = ++layoutRunId;
-    lastLayout = null;
-    stopLayoutSim();
-    setStep('layout', 'start');
-    card.style.display = 'block';
-    document.getElementById('layout-summary').textContent = 'Laying out…';
-    document.getElementById('layout-diagram').innerHTML = '';
-    // Worked out in a worker of its own: a large homeland takes a few seconds.
-    const { pieces, unplaced } = homelandPieces(plan, lastPlanInput);
-    const homeLevel = layoutHomeLevel();
-    const cells = homelandPlots().filter(p => p.number <= homeLevel);
-    // What a finished layout says, under it, and the layout itself.
-    const show = layout => {
-        const at = layout.storageAt;
-        // Buildings carry nothing themselves.
-        const members = layout.pieces.flatMap(p => p.members).map(m => ({ ...m, weight: m.weight || 0 }));
-        const trips = members.reduce((sum, m) => sum + m.weight, 0);
-        const walked = members.reduce((sum, m) => sum + m.weight * Math.hypot(m.x + m.w / 2 - at.x, m.y + m.h / 2 - at.y), 0);
-        const noRoom = [...new Set(layout.unplaced.map(i => {
-            const piece = pieces[i];
-            return piece.cluster ? `${piece.buildings[0].facility} and its plots` : piece.members[0].facility;
-        }))];
-        const notes = [
-            noRoom.length ? `No room found in RV ${homeLevel}'s plots for: ${noRoom.join(', ')}.` : '',
-            unplaced.length ? `Not placed, size unknown: ${unplaced.join(', ')}.` : '',
-            layout.unpowered ? `${layout.unpowered} electric units found no room within the Crackle Generator's reach.` : '',
-        ].filter(Boolean);
-        // The summary and each note are texts of their own, so each one translates.
-        const summary = document.getElementById('layout-summary');
-        summary.textContent = trips > 0
-            ? `${formatNumber(Math.round(trips))} trips/hour to the Storage Unit, ${(walked / trips).toFixed(1)} tiles each on average, in the ${cells.length} plot${cells.length === 1 ? '' : 's'} open at RV ${homeLevel}.`
-            : 'Nothing in this plan is carried to the Storage Unit.';
-        notes.forEach(note => {
-            const span = document.createElement('span');
-            span.textContent = note;
-            summary.append(' ', span);
-        });
-        lastLayout = { layout, homeLevel };
-        drawLayout(lastLayout);
-        setStep('layout', 'done');
-    };
-    if (layoutWorker) layoutWorker.terminate();
-    layoutWorker = new Worker(WORKER_URL.replace('worker.js', 'layout-worker.js'), { type: 'module' });
-    layoutWorker.onmessage = (event) => {
-        layoutWorker.terminate();
-        layoutWorker = null;
-        if (runId !== layoutRunId) return;
-        show(event.data);
-    };
-    layoutWorker.onerror = (event) => {
-        console.error('Homeland layout failed:', event.message || event);
-        if (runId !== layoutRunId) return;
-        stopLayout();
-        document.getElementById('layout-summary').textContent = 'The layout couldn\'t be worked out.';
-        setStep('layout', 'fail');
-    };
-    // The Crackle Generator and its poles go down after everything else (see `placePower`).
-    const maxPoles = POWER_POLE_COUNTS_BY_RV[layoutHomeLevel() - 1] ?? 0;
-    layoutWorker.postMessage({ pieces, cells: cells.map(({ x, y, w, h }) => ({ x, y, w, h })), maxPoles });
-}
-
-// Stops a layout still being worked out, so it can't land over a newer plan.
-function stopLayout() {
-    stopLayoutSim();
-    layoutRunId++;
-    layoutWorker?.terminate();
-    layoutWorker = null;
-    lastLayout = null;
-}
-
-// Whether the layout shows the whole homeland rather than just what's placed; the player's toggle.
-let layoutShowsWhole = false;
-let lastLayout = null;
-
-function homelandSvg(layout, homeLevel) {
-    // Each environment building in use covers the 9x9 square around its center, drawn under
-    // everything in its mode's color as on the building's own map.
-    const coverage = layout.pieces.flatMap(p => p.members)
-        .filter(m => m.building && m.mode)
-        .map(m => ({ x: m.x + m.w / 2 - ENVIRONMENT_COVERAGE_RADIUS, y: m.y + m.h / 2 - ENVIRONMENT_COVERAGE_RADIUS, w: ENVIRONMENT_COVERAGE_RADIUS * 2, h: ENVIRONMENT_COVERAGE_RADIUS * 2, mode: m.mode }));
-    // The whole homeland, its plots marked out and the ones not open yet shaded.
-    const plots = homelandPlots();
-    // Zoomed to what's placed, a couple of tiles around it, unless the whole homeland is asked for.
-    const placed = [layout.storage, ...layout.pieces.flatMap(p => p.members)];
-    const whole = layoutShowsWhole;
-    const minX = whole ? -1 : Math.floor(Math.min(...placed.map(r => r.x))) - 2;
-    const minY = whole ? -1 : Math.floor(Math.min(...placed.map(r => r.y))) - 2;
-    const maxX = whole ? Math.max(...plots.map(p => p.x + p.w)) + 1 : Math.ceil(Math.max(...placed.map(r => r.x + r.w))) + 2;
-    const maxY = whole ? Math.max(...plots.map(p => p.y + p.h)) + 1 : Math.ceil(Math.max(...placed.map(r => r.y + r.h))) + 2;
-    // Locked plots last, so where one meets an open plot, the edge between them reads red.
-    const plotShapes = [...plots].sort((a, b) => (b.number <= homeLevel) - (a.number <= homeLevel)).map(p => {
-        const open = p.number <= homeLevel;
-        // An open plot is named by its number; one still to come by the RV level that opens it.
-        return `<g class="layout-plot${open ? '' : ' locked'}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" />
-            <text x="${p.x + 0.6}" y="${p.y + 0.9}" font-size="0.9">${open ? 'Plot' : 'RV'} ${p.number}</text></g>`;
-    }).join('');
-    const lines = [];
-    for (let x = minX; x <= maxX; x++) lines.push(`<line x1="${x}" y1="${minY}" x2="${x}" y2="${maxY}" />`);
-    for (let y = minY; y <= maxY; y++) lines.push(`<line x1="${minX}" y1="${y}" x2="${maxX}" y2="${y}" />`);
-    const maxTrips = Math.max(...layout.pieces.flatMap(p => p.members.map(m => m.weight || 0)), 1e-9);
-    const shapes = layout.pieces.flatMap(p => p.members).map(m => {
-        const color = layoutColor(m);
-        const away = Math.hypot(m.x + m.w / 2 - (layout.storage.x + layout.storage.w / 2), m.y + m.h / 2 - (layout.storage.y + layout.storage.h / 2));
-        const detailText = m.jobs ? m.jobs.map(j => prettyItem(j.item)).join(', ') : m.crop ? prettyItem(m.crop) : m.building && m.mode ? m.mode : (m.generator ? '11×11 Power Grid' : m.powerPole ? '7×7 Power Relay' : 'Idle');
-        const tip = tipAttrs(m.facility, {
-            detail: m.is_emode ? `${detailText} · ⚡ E-mode` : detailText,
-            stats: m.weight > 0 ? `${formatRate(m.weight)} trips/hour · ${away.toFixed(1)} tiles from storage` : '',
-            color,
-        });
-        const label = Math.min(m.w, m.h) >= 1.5 ? `<text x="${m.x + m.w / 2}" y="${m.y + m.h / 2}" font-size="${Math.min(0.8, m.w / 3)}">${initialsOf(m.facility)}</text>` : '';
-        const emodeBadge = m.is_emode ? `<text x="${m.x + m.w - 0.35}" y="${m.y + 0.45}" font-size="0.45" fill="#facc15" font-weight="bold">⚡</text>` : '';
-        // Busier pieces are filled more solidly; idle ones are an outline.
-        const fill = m.building ? 0.9 : m.weight > 0 ? 0.35 + 0.55 * Math.sqrt(m.weight / maxTrips) : 0.08;
-        if (m.building) {
-            // As on the building's own map: its mode's color, with the game's symbol for it.
-            return `<g class="env-building" ${tip}><rect x="${m.x + 0.05}" y="${m.y + 0.05}" width="${m.w - 0.1}" height="${m.h - 0.1}" rx="0.3"
-                fill="${color}" fill-opacity="${m.mode ? 1 : 0.25}" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.08" />
-                ${m.mode ? environmentBuildingIcon(m.facility, m.mode, m.x + m.w / 2, m.y + m.h / 2) : ''}</g>`;
-        }
-        return `<g class="layout-piece${m.is_emode ? ' layout-emode-piece' : ''}" ${tip}><rect x="${m.x + 0.04}" y="${m.y + 0.04}" width="${m.w - 0.08}" height="${m.h - 0.08}" rx="0.2"
-            fill="${color}" fill-opacity="${fill.toFixed(2)}" stroke="${m.is_emode ? '#facc15' : color}" stroke-width="${m.is_emode ? '0.1' : '0.06'}" />${label}${emodeBadge}</g>`;
-    }).join('');
-    const coverageShapes = coverage.map(c => {
-        const tint = ENVIRONMENT_MODE_COLORS[c.mode] || '#9aa0a8';
-        const shade = (0.12 * (ENVIRONMENT_MODE_SHADE[c.mode] ?? 1)).toFixed(3);
-        return `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="${tint}" fill-opacity="${shade}" />`;
-    }).join('');
-    // Its edge goes over the pieces, so the square reads through whatever stands in it.
-    const coverageEdges = coverage.map(c => {
-        const tint = ENVIRONMENT_MODE_COLORS[c.mode] || '#9aa0a8';
-        return `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none"
-            stroke="${tint}" stroke-opacity="0.8" stroke-dasharray="0.35,0.25" stroke-width="0.08" />`;
-    }).join('');
-    const s = layout.storage;
-    // A line from everything carried to the Storage Unit, each drawn once its first batch is in,
-    // and a ring for the batch it's on (see "Deliveries"), in the same order as `layoutFlows`.
-    const flowList = layoutFlows(layout);
-    const flows = flowList.map(f => `<line x1="${f.x1}" y1="${f.y1}" x2="${f.x2}" y2="${f.y2}" class="layout-flow-line" />`).join('');
-    const rings = flowList.map(f => `<g class="layout-ring" transform="translate(${f.rx.toFixed(2)} ${f.ry.toFixed(2)})">
-            <circle r="${f.ring.toFixed(2)}" class="ring-track" /><circle r="${f.ring.toFixed(2)}" class="ring-fill" pathLength="1" stroke-dasharray="0 1" transform="rotate(-90)" /></g>`).join('');
-    const totalTrips = layout.pieces.flatMap(p => p.members).reduce((sum, m) => sum + (m.weight || 0), 0);
-    return `<svg class="layout-svg" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" role="img" aria-label="Homeland layout">
-        <defs><pattern id="layout-locked" width="1" height="1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="1" class="layout-hatch" /></pattern></defs>
-        <g class="env-grid">${lines.join('')}</g>
-        <g class="layout-plots">${plotShapes}</g>
-        <g class="layout-coverage">${coverageShapes}</g>
-        ${shapes}
-        <g class="layout-coverage-edges" pointer-events="none">${coverageEdges}</g>
-        <g class="layout-rings" pointer-events="none">${rings}</g>
-        <g class="layout-flows" pointer-events="none">${flows}<g class="layout-dots"></g></g>
-        <g class="layout-piece layout-storage-unit" ${tipAttrs('Storage Unit', { detail: 'Where everything is carried', stats: totalTrips > 0 ? `${formatRate(totalTrips)} trips/hour` : '' })}><rect x="${s.x + 0.04}" y="${s.y + 0.04}" width="${s.w - 0.08}" height="${s.h - 0.08}" rx="0.2" class="layout-storage" />
-        <text x="${s.x + s.w / 2}" y="${s.y + s.h / 2}" font-size="0.8" class="layout-storage-text">SU</text></g>
-        ${(() => {
-            const members = layout.pieces.flatMap(p => p.members);
-            const generators = members.filter(m => m.facility === 'Crackle Generator' || m.facility === 'Generator' || m.generator);
-            const poles = members.filter(m => m.facility === 'Crackle Power Pole' || m.facility === 'Power Pole' || m.powerPole);
-
-            let aura = '';
-            if (generators.length) {
-                const centerOf = m => ({ x: m.x + m.w / 2, y: m.y + m.h / 2 });
-                aura += `<g class="generator-power-network" pointer-events="none">`;
-                // Each Crackle Generator's 11x11 square range.
-                generators.forEach(g => {
-                    aura += `
-                    <rect x="${g.x - (11 - g.w) / 2}" y="${g.y - (11 - g.h) / 2}" width="11" height="11" rx="0.3"
-                        fill="#06b6d4" fill-opacity="0.06" stroke="#06b6d4" stroke-opacity="0.6" stroke-width="0.16" stroke-dasharray="0.8 0.4" />`;
-                });
-                // Each pole's 7x7 relay range, wired to the nearest generator or pole before it.
-                const nodes = generators.map(centerOf);
-                poles.forEach(pole => {
-                    const px = pole.x - (7 - pole.w) / 2;
-                    const py = pole.y - (7 - pole.h) / 2;
-                    const pCenter = centerOf(pole);
-                    const from = nodes.reduce((a, b) => (Math.hypot(b.x - pCenter.x, b.y - pCenter.y) < Math.hypot(a.x - pCenter.x, a.y - pCenter.y) ? b : a));
-                    nodes.push(pCenter);
-                    aura += `
-                        <rect x="${px}" y="${py}" width="7" height="7" rx="0.25"
-                            fill="#eab308" fill-opacity="0.04" stroke="#eab308" stroke-opacity="0.5" stroke-width="0.12" stroke-dasharray="0.5 0.25" />
-                        <line x1="${from.x}" y1="${from.y}" x2="${pCenter.x}" y2="${pCenter.y}"
-                            stroke="#06b6d4" stroke-width="0.14" stroke-dasharray="0.4 0.2" stroke-opacity="0.75" />
-                    `;
-                });
-                aura += `</g>`;
-            }
-            return aura;
-        })()}
-    </svg>`;
-}
-
-// --- Deliveries ------------------------------------------------------------------------
-// The layout plays its homeland out in sped-up game time, from the moment everything is set up.
-// Every finished batch goes to the Storage Unit, with its byproduct, and adds to what's there; a
-// recipe starts a batch only once the Storage Unit has all it takes, and takes it out. Each unit
-// also keeps to the plan's pace for each recipe it runs, so it doesn't take more than its share
-// of what others need. A ring on each shows its batch,
-// amber while it waits for materials. What isn't modeled: carrying takes no time (the dots walk
-// at a fixed pace just to show it), and which of two recipes wanting the same thing gets it first
-// (they take turns at random).
-
-// Roughly how many real seconds the build-up takes, however long it is in game (at least a
-// minute a second, at most an hour); a guess from first batches, not the whole wait.
-const SIM_BUILD_UP = 10;
-// Tiles a second a delivery walks, in real time.
-const SIM_PACE = 4;
-// Game seconds per step of the simulation.
-const SIM_STEP = 2;
-// Real seconds between two dots on the same line, at the least.
-const SIM_DOT_GAP = 0.12;
-let layoutSim = null;
-
-// Each piece carried to the Storage Unit: its line and ring, and its jobs: what it makes, how
-// long a batch takes and its pace in the plan (batches a second), one per piece.
-function layoutFlows(layout) {
-    const s = layout.storage;
-    const x2 = s.x + s.w / 2;
-    const y2 = s.y + s.h / 2;
-    return layout.pieces.flatMap(p => p.members).filter(m => m.weight > 0 && m.crop && m.cycle > 0).map(m => {
-        const x1 = m.x + m.w / 2;
-        const y1 = m.y + m.h / 2;
-        const ring = Math.min(0.45, Math.min(m.w, m.h) * 0.22);
-        return {
-            x1, y1, x2, y2, length: Math.hypot(x2 - x1, y2 - y1),
-            ring, rx: m.x + m.w - ring - 0.12, ry: m.y + ring + 0.12,
-            jobs: m.jobs || [{ item: m.crop, cycle: m.cycle, rate: m.weight / 3600 }],
-        };
-    });
-}
-
-// What a recipe takes and gives, from the recipe list: ingredients with amounts, its item and
-// yield (a quick variant makes the regular item), and its byproduct.
-function recipeTerms(name) {
-    const r = recipeIndex.find(r => r.name === name);
-    return {
-        takes: (r?.ingredients || []).map((ingredient, i) => [ingredient, r.amounts?.[i] ?? 1]),
-        makes: name.replace(/^quick_/, ''),
-        yield: r?.yieldAmount || 1,
-        byproduct: r?.byproduct ? [r.byproduct, r.byproductAmount || 0] : null,
-    };
-}
-
-// When an item's first batch could be ready, from the moment everything is set up: a crop's grow
-// time, or a recipe's own batch time after its slowest ingredient is first there, as the planner
-// works it out (see `item_lead_time` in optimizer.rs). Only sets the simulation's speed.
-function firstBatchTimes(flows) {
-    const batch = new Map();
-    flows.flatMap(f => f.jobs).forEach(j => batch.set(j.item, Math.min(batch.get(j.item) ?? Infinity, j.cycle)));
-    const makers = new Map();
-    batch.forEach((_, name) => {
-        const terms = recipeTerms(name);
-        [terms.makes, terms.byproduct?.[0]].filter(Boolean).forEach(item => makers.set(item, [...(makers.get(item) || []), name]));
-    });
-    const known = new Map();
-    const first = (name, depth = 0) => {
-        if (depth > 8) return 0;
-        if (!known.has(name)) {
-            known.set(name, 0);
-            const waits = recipeTerms(name).takes
-                .map(([ingredient]) => makers.get(ingredient))
-                .filter(Boolean)
-                .map(list => Math.min(...list.map(m => first(m, depth + 1))));
-            known.set(name, Math.max(0, ...waits) + (batch.get(name) || 0));
-        }
-        return known.get(name);
-    };
-    return first;
-}
-
-function startLayoutSim(svg, flows, stock) {
-    stopLayoutSim();
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById('layout-sim').hidden = !svg || flows.length === 0 || reduce;
-    if (!svg || flows.length === 0) return;
-    const lines = [...svg.querySelectorAll('.layout-flow-line')];
-    const rings = [...svg.querySelectorAll('.layout-ring')];
-    if (reduce) {
-        lines.forEach(line => line.classList.add('live'));
-        rings.forEach(ring => ring.remove());
-        return;
-    }
-    const first = firstBatchTimes(flows);
-    const latest = Math.max(...flows.flatMap(f => f.jobs).map(j => first(j.item)));
-    const speed = Math.min(3600, Math.max(60, latest / SIM_BUILD_UP));
-    const units = flows.map((flow, k) => ({
-        flow,
-        jobs: flow.jobs.map(job => ({ ...job, terms: recipeTerms(job.item) })),
-        line: lines[k], ring: rings[k], fill: rings[k]?.querySelector('.ring-fill'),
-    }));
-    // Something no piece here makes, and no stock covers, is taken as always there, so a recipe
-    // using it isn't held up forever.
-    const made = new Set(units.flatMap(u => u.jobs).flatMap(j => [j.terms.makes, j.terms.byproduct?.[0]].filter(Boolean)));
-    const sim = { svg, units, speed, stock, made, layer: svg.querySelector('.layout-dots'), dots: [], frame: 0, visible: true };
-    layoutSim = sim;
-    document.getElementById('layout-clock').title = `Game time since everything was set up, at ${formatNumber(Math.round(speed))}× speed`;
-    // Only plays while the diagram is on screen.
-    sim.observer = new IntersectionObserver(([entry]) => {
-        sim.visible = entry.isIntersecting;
-        if (sim.visible && !sim.frame && layoutSim === sim) sim.frame = requestAnimationFrame(now => tickLayoutSim(sim, now));
-    });
-    sim.observer.observe(svg);
-    resetLayoutSim(sim);
-}
-
-function resetLayoutSim(sim) {
-    sim.game = 0;
-    sim.real = 0;
-    sim.last = null;
-    sim.store = new Map(sim.stock);
-    sim.units.forEach(unit => {
-        unit.jobs.forEach(job => { job.pace = 1; });
-        unit.job = null;
-        unit.until = null;
-        unit.free = 0;
-        unit.lastDot = -Infinity;
-        unit.line?.classList.remove('live');
-        showRing(unit, 0, false);
-    });
-    sim.dots.forEach(dot => dot.el.remove());
-    sim.dots = [];
-    showSimClock(0);
-    if (!sim.frame) sim.frame = requestAnimationFrame(now => tickLayoutSim(sim, now));
-}
-
-function stopLayoutSim() {
-    if (!layoutSim) return;
-    cancelAnimationFrame(layoutSim.frame);
-    layoutSim.observer?.disconnect();
-    layoutSim = null;
-}
-
-// Whether the Storage Unit has what `job` needs for a batch.
-function simHas(sim, job) {
-    return job.terms.takes.every(([item, n]) => !sim.made.has(item) && !sim.stock.has(item) || (sim.store.get(item) || 0) >= n);
-}
-
-// Whether `job` is due a batch by its pace. Pace may run a little over one, so a batch noticed at
-// the end of a step doesn't lose the time since.
-const simDue = job => job.pace >= 1 - 1e-9;
-
-// Starts the first job of `unit` that's due and has its materials, at game time `at`.
-function simStart(sim, unit, at) {
-    const job = unit.jobs.find(j => simDue(j) && simHas(sim, j));
-    if (!job) return;
-    job.terms.takes.forEach(([item, n]) => {
-        if (sim.made.has(item) || sim.stock.has(item)) sim.store.set(item, (sim.store.get(item) || 0) - n);
-    });
-    job.pace -= 1;
-    unit.job = job;
-    unit.started = at;
-    unit.until = at + job.cycle;
-}
-
-function stepLayoutSim(sim, dt) {
-    const from = sim.game;
-    sim.game += dt;
-    // Recipes wanting the same thing take turns at random.
-    const order = [...sim.units];
-    for (let i = order.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [order[i], order[j]] = [order[j], order[i]];
-    }
-    for (const unit of order) {
-        unit.jobs.forEach(job => { job.pace = Math.min(1 + job.rate * SIM_STEP, job.pace + job.rate * dt); });
-        // Each batch finished within the step is delivered then, and the next starts right away.
-        while (unit.until != null && unit.until <= sim.game) {
-            const { makes, byproduct, yield: amount } = unit.job.terms;
-            sim.store.set(makes, (sim.store.get(makes) || 0) + amount);
-            if (byproduct) sim.store.set(byproduct[0], (sim.store.get(byproduct[0]) || 0) + byproduct[1]);
-            deliver(sim, unit, (sim.game - unit.until) / sim.speed);
-            unit.free = unit.until;
-            unit.until = null;
-            unit.job = null;
-            simStart(sim, unit, unit.free);
-        }
-        if (unit.until == null) simStart(sim, unit, Math.max(from, unit.free));
-    }
-}
-
-function deliver(sim, unit, age) {
-    unit.line?.classList.add('live');
-    const walk = unit.flow.length / SIM_PACE;
-    // A line busier than the eye can follow shows only some of its dots.
-    if (age >= walk || sim.real - age - unit.lastDot < SIM_DOT_GAP) return;
-    unit.lastDot = sim.real - age;
-    const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    el.setAttribute('r', '0.2');
-    el.setAttribute('class', 'layout-dot');
-    sim.layer.appendChild(el);
-    sim.dots.push({ el, flow: unit.flow, age });
-}
-
-function showRing(unit, progress, waiting) {
-    if (!unit.ring) return;
-    unit.fill.setAttribute('stroke-dasharray', `${progress.toFixed(3)} 1`);
-    unit.ring.classList.toggle('waiting', waiting);
-}
-
-function tickLayoutSim(sim, now) {
-    sim.frame = 0;
-    if (layoutSim !== sim || !sim.svg.isConnected) return;
-    // A long gap between frames (a hidden tab) isn't counted as time passing.
-    const dt = sim.last == null ? 0 : Math.min(now - sim.last, 100) / 1000;
-    sim.last = now;
-    const until = sim.game + dt * sim.speed;
-    while (sim.game < until - 1e-9) stepLayoutSim(sim, Math.min(SIM_STEP, until - sim.game));
-    sim.real += dt;
-    sim.units.forEach(unit => {
-        const busy = unit.until != null;
-        showRing(unit, busy ? Math.min(1, (sim.game - unit.started) / unit.job.cycle) : 0, !busy && unit.jobs.some(simDue));
-    });
-    sim.dots = sim.dots.filter(dot => {
-        dot.age += dt;
-        const along = (dot.age * SIM_PACE) / dot.flow.length;
-        if (along >= 1) {
-            dot.el.remove();
-            return false;
-        }
-        dot.el.setAttribute('cx', (dot.flow.x1 + (dot.flow.x2 - dot.flow.x1) * along).toFixed(2));
-        dot.el.setAttribute('cy', (dot.flow.y1 + (dot.flow.y2 - dot.flow.y1) * along).toFixed(2));
-        return true;
-    });
-    showSimClock(sim.game);
-    if (sim.visible) sim.frame = requestAnimationFrame(t => tickLayoutSim(sim, t));
-    else sim.last = null;
-}
-
-function showSimClock(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const days = Math.floor(minutes / 1440);
-    const hours = Math.floor(minutes / 60) % 24;
-    const text = `${days ? `${days}d ` : ''}${hours}h ${String(minutes % 60).padStart(2, '0')}m`;
-    const clock = document.getElementById('layout-clock');
-    if (clock.dataset.sourceText !== text) {
-        clock.dataset.sourceText = text;
-        clock.textContent = text;
-    }
 }
 
 // --- Progress card ---------------------------------------------------------------------
 // Under the button, every step of working out a plan in the order it runs, each with a spinner
 // while it runs and its time once done: the solves in the worker (see `exactPlanJson` in
-// worker.js), then the layout, the opportunities and the Minimum team.
+// worker.js), then the opportunities and the Minimum team.
 
 let progress = null;
 
@@ -2221,7 +1602,6 @@ function startProgress(input, runId) {
     const steps = [
         ...priorities.map(target => ({ key: `priority:${target}`, label: `Most ${priorityLabel(target, planContext.aniipod)}` })),
         { key: 'plan', label: levelUp ? 'Fastest Level-Up' : priorities.length ? "Home Coins with What's Left" : 'Most Home Coins' },
-        { key: 'layout', label: 'Homeland Layout' },
         { key: 'improve', label: 'Opportunities' },
         { key: 'minimum', label: 'Minimum Team Plan' },
     ];
@@ -2248,7 +1628,7 @@ function setStep(key, state, detail, proven) {
     let step = progress.steps.find(s => s.key === key);
     if (!step && key === 'backup') {
         step = { key, label: 'Backup Planner', state: 'pending' };
-        progress.steps.splice(progress.steps.findIndex(s => s.key === 'layout'), 0, step);
+        progress.steps.splice(progress.steps.findIndex(s => s.key === 'improve'), 0, step);
     }
     if (!step) return;
     const now = performance.now();
@@ -2738,7 +2118,12 @@ function attachSkipHandlers() {
         if (name) setSkipped(name, false);
     });
     // The ✕ on a plan row skips that recipe and plans again.
-    document.getElementById('facility-plan-container').addEventListener('click', (e) => {
+    document.getElementById('results-content').addEventListener('click', (e) => {
+        const jump = e.target.closest('[data-jump]')?.dataset.jump;
+        if (jump) {
+            document.getElementById(jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
         const name = e.target.closest('[data-skip]')?.dataset.skip;
         if (!name) return;
         setSkipped(name, true);
@@ -3254,8 +2639,8 @@ function renderSeedTable(plan) {
     const totalCost = rows.reduce((sum, r) => sum + r.cost, 0);
     const totalWheat = rows.reduce((sum, r) => sum + r.wheat, 0);
     const totals = [
-        totalCost > 0 ? `${amount(totalCost)} Home Coins` : '',
-        totalWheat > 0 ? `${amount(totalWheat)} ${selectedSeason().currency}` : '',
+        totalCost > 0 ? `<span>${amount(totalCost)} Home Coins</span>` : '',
+        totalWheat > 0 ? `<span>${amount(totalWheat)} ${selectedSeason().currency}</span>` : '',
     ].filter(Boolean).join(' + ');
     card.style.display = 'block';
     const per = levelUp
@@ -3263,44 +2648,47 @@ function renderSeedTable(plan) {
         : { second: 'per second', minute: 'per minute', hour: 'per hour', day: 'per day' }[unit] || 'per second';
     document.getElementById('seed-card-unit').textContent = `Seeds ${per}: one per planting, for every Farmland and Woodland crop in the plan.`;
     el.innerHTML = `
-        <table>
-            <thead><tr><th>Crop</th><th>Plots</th><th>Seeds</th><th>Cost</th></tr></thead>
-            <tbody>${rows.map(r => `<tr>
-                <td>${prettyItem(r.name)}</td>
-                <td>${r.plots}</td>
-                <td>${amount(r.seeds)}</td>
-                <td>${r.wheat > 0 ? `${amount(r.wheat)} ${selectedSeason().currency}` : r.cost > 0 ? `${amount(r.cost)} Home Coins` : 'free'}</td>
-            </tr>`).join('')}</tbody>
-            ${rows.length > 1 && totals ? `<tfoot><tr><td colspan="3">Total</td><td>${totals}</td></tr></tfoot>` : ''}
-        </table>`;
+        <div class="table-wrapper">
+            <table class="facility-plan-table">
+                <thead><tr><th>Crop</th><th>Facility</th><th>Plots</th><th>Seeds</th><th>Cost</th></tr></thead>
+                <tbody>${rows.map(r => `<tr>
+                    <td data-label="Crop">${recipeName(r.name, r.facility)}</td>
+                    <td data-label="Facility">${r.facility}</td>
+                    <td data-label="Plots">${r.plots}</td>
+                    <td data-label="Seeds">${amount(r.seeds)}</td>
+                    <td data-label="Cost">${r.wheat > 0 ? `${amount(r.wheat)} ${selectedSeason().currency}` : r.cost > 0 ? `${amount(r.cost)} Home Coins` : 'free'}</td>
+                </tr>`).join('')}</tbody>
+                ${rows.length > 1 && totals ? `<tfoot><tr><td colspan="4">Total</td><td>${totals}</td></tr></tfoot>` : ''}
+            </table>
+        </div>`;
 }
 
-// What each product sold earns in a level-up plan, per hour and by the time the level-up is
-// ready. (Priorities plans show this in the goal card instead.)
+// What each product sold earns, per hour, and in a level-up plan by the time the level-up is ready.
 function renderProfitBreakdown(plan) {
     const card = document.getElementById('profit-card');
-    const report = plan.level_up;
+    const report = plan.level_up && plan.level_up.seconds > 0 && planContext?.levelUp ? plan.level_up : null;
     const streams = (plan.income_streams || []).filter(s => s.units_per_second > 0);
-    if (!report || streams.length === 0) {
+    if (streams.length === 0) {
         card.style.display = 'none';
         return;
     }
     card.style.display = 'block';
     const total = streams.reduce((sum, s) => sum + s.rate_per_second, 0);
+    const untilLabel = `Profit until RV ${planContext?.target}`;
     const rows = [...streams]
         .sort((a, b) => b.rate_per_second - a.rate_per_second)
         .map(s => `<tr>
-            <td data-label="Product">${prettyItem(s.item_name)}</td>
+            <td data-label="Product">${recipeName(s.item_name, s.facility)}</td>
             <td data-label="Facility">${s.facility}</td>
             <td data-label="Sold per hour">${perHour(s.units_per_second)}</td>
             <td data-label="Profit per hour">${formatNumber(Math.round(s.rate_per_second * 3600))}</td>
             <td data-label="Share">${total > 0 ? Math.round(s.rate_per_second / total * 100) : 0}%</td>
-            <td data-label="Profit until RV ${planContext?.target}">${formatNumber(Math.floor(s.rate_per_second * report.seconds))}</td>
+            ${report ? `<td data-label="${untilLabel}">${formatNumber(Math.floor(s.rate_per_second * report.seconds))}</td>` : ''}
         </tr>`).join('');
     document.getElementById('profit-breakdown').innerHTML = `
         <div class="table-wrapper">
             <table class="facility-plan-table">
-                <thead><tr><th>Product</th><th>Facility</th><th>Sold per hour</th><th>Profit per hour</th><th>Share</th><th>Profit until RV ${planContext?.target}</th></tr></thead>
+                <thead><tr><th>Product</th><th>Facility</th><th>Sold per hour</th><th>Profit per hour</th><th>Share</th>${report ? `<th>${untilLabel}</th>` : ''}</tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>`;
@@ -3383,12 +2771,21 @@ function prettyItem(name) {
 
 // A plan row's reason with its item names made readable: "Used for dried_strawberries, jam; the
 // rest sells directly" -> "Used for Dried Strawberries, Jam; the rest sells directly".
+// A row's reason as HTML, a part at a time so each translates, with the products a row is used
+// for showing their recipes on hover (see `recipeName`). The separators read the way the page's
+// language writes them (see `.list-sep` and `.reason-sep` in style.css).
 function prettyReason(reason) {
     if (!reason) return reason;
-    const names = list => list.split(', ').map(prettyItem).join(', ');
-    return reason
-        .replace(/^Used for ([^;]+)/, (_, list) => 'Used for ' + names(list))
-        .replace(/takes turns with (.+)$/, (_, list) => 'takes turns with ' + names(list));
+    return reason.split('; ').map(part => {
+        const used = /^Used for (.+)$/.exec(part);
+        if (used) {
+            const names = used[1].split(', ').map(name => recipeName(name)).join('<span class="list-sep"></span>');
+            return `<span class="reason-lead">Used for</span>${names}`;
+        }
+        const turns = /^takes turns with (.+)$/.exec(part);
+        if (turns) return `<span>takes turns with ${turns[1].split(', ').map(prettyItem).join(', ')}</span>`;
+        return `<span>${part}</span>`;
+    }).join('<span class="reason-sep"></span>');
 }
 
 // A row's reason as the player reads it: Aniipods and Aniimo EXP aren't sold but used, so what
@@ -3496,7 +2893,7 @@ function renderProductBreakdown(goalResult) {
         const wholeAmount = Math.floor(p.total_units);
         const worth = wholeAmount * p.sell_value;
         row.innerHTML = `
-            <td>${prettyItem(p.item_name)}</td>
+            <td>${recipeName(p.item_name, p.facility)}</td>
             <td>${p.facility}</td>
             <td>${wholeAmount.toLocaleString(currentLocale())}</td>
             <td>${formatRate(p.rate_per_second * multiplier)}</td>
@@ -3538,7 +2935,7 @@ function renderSeedsNeeded(goalResult) {
 
     tbody.innerHTML = requirements.map(r => `
         <tr>
-            <td>${prettyItem(r.item_name)}</td>
+            <td>${recipeName(r.item_name, r.facility)}</td>
             <td>${r.facility}</td>
             <td>${r.facility_count.toLocaleString(currentLocale())}</td>
             <td>${r.seeds_per_plot.toLocaleString(currentLocale())}</td>
@@ -3658,8 +3055,8 @@ function facilityPlanTableOf(groups) {
                         <th>Facility</th>
                         <th>Count</th>
                         <th>Producing</th>
-                        <th>Aniimo</th>
-                        <th>Why</th>
+                        <th>Suggested ability</th>
+                        <th>Purpose</th>
                     </tr>
                 </thead>
                 <tbody>${body}</tbody>
@@ -3673,9 +3070,9 @@ function planRows(rows) {
                     <tr class="status-${step.status}">
                         <td data-label="Facility">${step.facility}</td>
                         <td data-label="Count">${step.facility_count}</td>
-                        <td data-label="Producing">${step.producing ?? (step.item_name ? prettyItem(step.item_name) : '-')}${unverifiedRowKeys.has(`${step.facility}|${step.item_name}`) ? '<span class="tag unverified" title="Not yet checked in game">unverified</span>' : ''}${step.item_name && step.status === 'producing' ? `<button type="button" class="skip-row" data-skip="${step.item_name}" title="Can't make this? Skip it and plan again" aria-label="Skip ${prettyItem(step.item_name)} and plan again">✕</button>` : ''}</td>
+                        <td data-label="Producing">${step.producing ?? recipeName(step.item_name, step.facility)}${step.status === 'producing' ? rowTags(step) : ''}</td>
                         <td data-label="Aniimo">${aniimoLabel(step)}</td>
-                        <td data-label="Why">${rowReason(step)}</td>
+                        <td data-label="Purpose">${rowReason(step)}</td>
                     </tr>
                 `).join('');
 }
@@ -4857,7 +4254,7 @@ function rotationSection(plan) {
         const { fixed, switching } = scheduleGroups(schedule);
         fixed.forEach(group => {
             fixedBody += row(`<span>${facility}</span> ${unitNumbers(group.numbers)}`, '<span>The whole time</span>',
-                `<span>${prettyItem(group.item)}</span>`, aniimoOf(facility, group.electric), '<span>Never switches</span>');
+                recipeName(group.item, facility), aniimoOf(facility, group.electric), '<span>Never switches</span>');
         });
         switching.forEach(unit => {
             let body = `<tr class="facility-plan-group rotation-unit-head"><td colspan="5"><span>${facility}</span> #${unit.number} (${unit.electric ? '⚡' : '<span>Aniimo</span>'}) · <span>switch ${unit.stretches.length - 1} times</span></td></tr>`;
@@ -4871,7 +4268,7 @@ function rotationSection(plan) {
                             ? `<span>switch when</span> <span>${prettyItem(input)}</span> <span>is at about ${formatNumber(inStock)}</span>`
                             : '<span>switch at the same time as the tier below</span>';
                 const producing = d.item
-                    ? `<span>${prettyItem(d.item)}</span> <span>(about ${formatNumber(Math.round(d.made))} made)</span>`
+                    ? `${recipeName(d.item, facility)} <span>(about ${formatNumber(Math.round(d.made))} made)</span>`
                     : '<span>Idle while the tier below builds up</span>';
                 body += row(`<span>${facility}</span> #${unit.number}`, span(d.from, d.to), producing, aniimoOf(facility, unit.electric), trigger);
             });
@@ -5218,7 +4615,8 @@ function renderPowerDiagram(map) {
         </div>`;
 }
 
-// The generators' section: their map next to a table of every unit running on them.
+// The generators' section: their map next to a table of every unit running on them, folded away
+// under the heading until opened.
 function powerSection(rows) {
     if (rows.length === 0) return '';
     const map = planPowerLayout(powerUnits(rows), POWER_POLE_COUNTS_BY_RV[layoutHomeLevel() - 1] ?? 0, planGenerators(rows));
@@ -5233,27 +4631,29 @@ function powerSection(rows) {
             <h4 class="facility-category-title"><span>Crackle Generator</span>${map.generators.length > 1 ? ` ×${map.generators.length}` : ''} <span class="env-mode-tag" style="--tint:${POWER_GENERATOR_COLOR}">⚡ ${used}W / ${cap}W${supply}</span></h4>
             <p class="hint small">A suggested placement: every electric unit at least partly inside the generator's ${GENERATOR_POWER_RANGE}×${GENERATOR_POWER_RANGE} range or a power pole's ${POLE_POWER_RANGE}×${POLE_POWER_RANGE}, each pole partly inside a range already powered.</p>
             ${missing}
-            <div class="env-unit">
-                ${renderPowerDiagram(map)}
-                <div class="env-unit-table">${facilityPlanTable(rows)}</div>
-            </div>
+            <details class="explain power-map">
+                <summary>Power map</summary>
+                <div class="env-unit">
+                    ${renderPowerDiagram(map)}
+                    <div class="env-unit-table">${facilityPlanTable(rows)}</div>
+                </div>
+            </details>
         </div>`;
 }
 
-// Renders `plan.coin_items` (one row per facility+product; see `PlanStep` in models.rs). Rows
-// for a crop that needs a growing environment (Cool/Warm/Freeze/Scorching/Adequate) are pulled
-// out into their own "Environment: X" group first; regardless of whether they're grown on
-// Farmland or Woodland; so it's obvious at a glance which facilities share the same environment
-// building, instead of that connection being spelled out in each row's own text. When a mode
-// needs more than one building unit, that group splits into one table per unit (see
-// `splitByEnvironmentUnit`) so it's clear which crops go in which physical building. Everything
-// else falls back to the original per-facility-category grouping (FACILITY_CATEGORIES).
+// Renders `plan.coin_items` (one row per facility+product; see `PlanStep` in models.rs) as the
+// results' build steps: the planting plan (see `renderPlantingPlan`), every facility unit in
+// unlock order (see `renderFacilityOverview`), the Bench and Kiln switching plan, and the
+// environment buildings. Rows for a crop that needs a growing environment are grouped by the
+// building covering them, one map per building (see `splitByEnvironmentUnit`), so it's clear which
+// crops go in which physical building.
 function renderFacilityPlan(plan) {
     const container = document.getElementById('facility-plan-container');
     const steps = plan.coin_items || [];
 
     if (steps.length === 0) {
         container.innerHTML = '<p class="hint">Nothing profitable to produce with the current facilities.</p>';
+        ['planting-card', 'rotation-card', 'environment-card'].forEach(id => { document.getElementById(id).style.display = 'none'; });
         return;
     }
 
@@ -5364,33 +4764,245 @@ function renderFacilityPlan(plan) {
     // Benches and Kilns switched by hand are as their switching schedule has them.
     const { rows: scheduled, replaced } = scheduledRows(plan, steps);
 
-    // Units on electricity get the generator's own section and map.
+    // Units on electricity: the generator's map heads the facility table.
     const electricSteps = ungatedSteps.filter(step => step.is_emode && step.status === 'producing' && !replaced(step))
         .concat(scheduled.filter(row => row.is_emode));
-    const powerSections = powerSection(electricSteps);
 
-    // Then the rest by category: Materials and Aniimo Materials only what the sections above
-    // don't show, Materials Processing every unit, on electricity or not, in one list.
-    const byCategory = new Map(FACILITY_CATEGORIES.map(c => [c, []]));
-    const outside = [...outsideOf.values()].flat();
-    const shownAbove = step => !!step.environment || outside.includes(step) || electricSteps.includes(step);
-    steps.filter(step => !replaced(step)).concat(scheduled).forEach(step => {
-        const category = FACILITY_CATEGORY_BY_NAME.get(step.facility) || 'Materials Processing';
-        if (category !== 'Materials Processing' && shownAbove(step)) return;
-        byCategory.get(category).push(step);
+    const envCard = document.getElementById('environment-card');
+    envCard.style.display = environmentSections.trim() ? 'block' : 'none';
+    document.getElementById('environment-plan').innerHTML = environmentSections;
+
+    const rotation = rotationSection(plan);
+    document.getElementById('rotation-card').style.display = rotation ? 'block' : 'none';
+    document.getElementById('rotation-plan').innerHTML = rotation;
+
+    renderPlantingPlan(plan, steps);
+    container.innerHTML = powerSection(electricSteps)
+        + renderFacilityOverview(plan, steps.filter(step => !replaced(step)).concat(scheduled));
+}
+
+// Whether a plan row is a crop on Farmland or Woodland.
+const isGrowing = step => step.facility === 'Farmland' || step.facility === 'Woodland';
+
+// A product's name that shows its recipe on hover (see "Hover tips"): where it's made, from what,
+// how many a batch makes and how long a batch takes, in this plan when the plan makes it there,
+// and in the game data. `facility` picks the recipe when several facilities make the item.
+function recipeName(item, facility = null) {
+    if (!item) return '-';
+    const name = prettyItem(item);
+    const recipe = recipeIndex.find(r => r.name === item && (!facility || r.facility === facility))
+        || recipeIndex.find(r => r.name === item);
+    if (!recipe) return `<span>${name}</span>`;
+    const step = (lastPlan?.coin_items || []).find(s => s.item_name === item && s.status === 'producing'
+        && s.cycle_time > 0 && s.facility === recipe.facility);
+    const inputs = recipe.ingredients.length
+        ? `Ingredients: ${recipe.ingredients.map((mat, i) => `${recipe.amounts[i] ?? '?'}× ${prettyItem(mat)}`).join(', ')}`
+        : recipe.seasonSeedCost > 0 ? `Seed cost: ${formatNumber(recipe.seasonSeedCost)} ${selectedSeason().currency}`
+            : recipe.cost > 0 ? `Seed cost: ${formatNumber(recipe.cost)} Home Coins`
+                : 'No ingredients';
+    const detail = [`Made at ${recipe.facility}`, inputs, recipe.environment ? `Needs ${recipe.environment}` : '']
+        .filter(Boolean).join('\n');
+    const base = recipe.growTime > 0 ? formatRecipeTime(recipe.growTime) : '';
+    const planned = step ? formatRecipeTime(step.cycle_time) : '';
+    const stats = [
+        `${recipe.yieldAmount} per batch`,
+        planned ? `${planned} per batch in this plan` : '',
+        base && base !== planned ? `base ${base}` : '',
+    ].filter(Boolean).join(' · ');
+    return `<span class="recipe-tip" tabindex="0" ${tipAttrs(name, { detail, stats })}>${name}</span>`;
+}
+
+// The ✕ that skips a row's recipe and plans again, and the tag on a recipe not yet checked in game.
+function rowTags(step) {
+    const unverified = unverifiedRowKeys.has(`${step.facility}|${step.item_name}`)
+        ? '<span class="tag unverified" title="Not yet checked in game">unverified</span>' : '';
+    const skip = step.item_name
+        ? `<button type="button" class="skip-row" data-skip="${step.item_name}" title="Can't make this? Skip it and plan again" aria-label="Skip ${prettyItem(step.item_name)} and plan again">✕</button>`
+        : '';
+    return unverified + skip;
+}
+
+// How many units of `name` the plan was made with, and their level ("Lv.5", "Lv.3–5"; empty for
+// a facility without levels).
+function ownedUnits(name) {
+    const tiers = (lastPlanInput?.facilities?.[name] || []).filter(t => t.count > 0);
+    const count = tiers.reduce((sum, t) => sum + t.count, 0);
+    const levels = tiers.map(t => t.level || 1);
+    const facility = FACILITIES.find(f => f.name === name);
+    if (!levels.length || facility?.hasLevels === false) return { count, level: '' };
+    const low = Math.min(...levels);
+    const high = Math.max(...levels);
+    return { count, level: low === high ? `Lv.${high}` : `Lv.${low}–${high}` };
+}
+
+// "Planting Plan": every crop the plan grows, on how many plots, in what environment, and what
+// it's made into on the way to being sold, by product name only (each path through the plan's
+// own recipes, e.g. Wheat → Flour → Bread). Then how many plots that leaves free.
+function renderPlantingPlan(plan, steps) {
+    const card = document.getElementById('planting-card');
+    const crops = steps.filter(step => isGrowing(step) && step.status === 'producing' && step.item_name);
+    if (crops.length === 0) {
+        card.style.display = 'none';
+        return;
+    }
+    card.style.display = 'block';
+    const processed = steps.filter(step => step.status === 'producing' && step.item_name && !isGrowing(step));
+    const recipeOf = step => recipeIndex.find(r => r.name === step.item_name && r.facility === step.facility)
+        || recipeIndex.find(r => r.name === step.item_name);
+    // A quick variant makes the regular item (see `made_item` in exact.rs).
+    const made = item => item.replace(/^quick_/, '');
+    const sold = new Set((plan.income_streams || []).filter(s => s.units_per_second > 0).map(s => made(s.item_name)));
+    const madeFrom = item => [...new Set(processed
+        .filter(step => recipeOf(step)?.ingredients.includes(made(item)))
+        .map(step => made(step.item_name)))];
+    // Every path from `item` to something sold or used, at most a handful.
+    const paths = (item, seen) => {
+        const next = madeFrom(item).filter(name => !seen.has(name));
+        const out = sold.has(made(item)) || next.length === 0 ? [[]] : [];
+        next.forEach(name => paths(name, new Set([...seen, name])).forEach(path => out.push([name, ...path])));
+        return out.slice(0, 6);
+    };
+    const madeInto = item => paths(item, new Set([item]))
+        .map(path => (path.length
+            ? `<span class="made-into">→ ${path.map(name => {
+                const maker = processed.find(step => made(step.item_name) === name);
+                return recipeName(maker?.item_name ?? name, maker?.facility);
+            }).join(' → ')}</span>`
+            : `<span class="made-into">${sold.has(made(item)) ? 'Sold as is' : 'Used as is'}</span>`))
+        .join('');
+    // The environment it grows in, which leads to that building's map; or that it grows outside
+    // every building's coverage, more slowly.
+    const environment = step => {
+        if (step.environment) return jumpLink('environment-card', modeTag(step.environment));
+        const outside = /grown without (\w+) at (\d+)% speed/.exec(step.reason || '');
+        return outside ? `<span>Can grow outside ${outside[1]} coverage (${outside[2]}% growth speed)</span>` : '-';
+    };
+    const body = crops.map(step => `
+                    <tr class="status-producing">
+                        <td data-label="Crop">${recipeName(step.item_name, step.facility)}${rowTags(step)}</td>
+                        <td data-label="Facility">${step.facility}</td>
+                        <td data-label="Plots">${step.facility_count}</td>
+                        <td data-label="Environment">${environment(step)}</td>
+                        <td data-label="Made into">${madeInto(step.item_name)}</td>
+                    </tr>`).join('');
+    const totals = ['Farmland', 'Woodland'].map(name => {
+        const owned = ownedUnits(name).count;
+        if (!owned) return '';
+        const used = crops.filter(step => step.facility === name).reduce((sum, step) => sum + step.facility_count, 0);
+        return `<span>${name}</span> ${used} / ${owned}`;
+    }).filter(Boolean).join(' · ');
+    document.getElementById('planting-plan').innerHTML = `
+        <div class="table-wrapper">
+            <table class="facility-plan-table planting-table">
+                <thead><tr><th>Crop</th><th>Facility</th><th>Plots</th><th>Environment</th><th>Made into</th></tr></thead>
+                <tbody>${body}</tbody>
+            </table>
+        </div>
+        ${totals ? `<p class="hint small planting-total"><span>Plots used:</span> ${totals}<br><span>Plots left over are free for anything.</span></p>` : ''}`;
+}
+
+// A link to another results card (by its id) that says more, e.g. the environment buildings' maps.
+function jumpLink(card, html) {
+    return `<button type="button" class="jump-link" data-jump="${card}">${html}</button>`;
+}
+
+// "Facility Plan": every facility the plan was made with, in the order RV levels unlock them
+// (so the list doesn't move about from plan to plan): what each unit makes, or greyed out when
+// the plan doesn't use it. Units doing exactly the same share a row ("6 units (#1~#6)").
+// Farmland and Woodland lead to the planting plan, the environment buildings to their maps and
+// a Bench or Kiln that switches to the switching plan. `rows` are the plan's rows with the
+// switching schedule's in place of the Bench's and Kiln's own.
+function renderFacilityOverview(plan, rows) {
+    const order = FACILITIES.map((f, i) => ({ f, i }))
+        .sort((a, b) => (a.f.unlocks?.[1] ?? 99) - (b.f.unlocks?.[1] ?? 99) || a.i - b.i)
+        .map(({ f }) => f);
+    const unused = '<span class="unused-note">Not used by this plan: set it to anything</span>';
+    // Units #from to #from + n - 1.
+    const units = (from, n) => (n === 1 ? `#${from}` : `<span>${n} units</span> (#${from}~#${from + n - 1})`);
+    const row = (cls, facility, number, producing, ability = '', why = '') => `
+                    <tr class="${cls}">
+                        <td data-label="Facility">${facility}</td>
+                        <td data-label="#">${number}</td>
+                        <td data-label="Producing">${producing}</td>
+                        <td data-label="Suggested ability">${ability}</td>
+                        <td data-label="Purpose">${why}</td>
+                    </tr>`;
+    // Environment buildings in use, a mode per unit. A pair of overlapping buildings is three
+    // zones of one placement; its first zone counts both buildings.
+    const envModes = new Map();
+    (plan.environment_assignments || []).forEach(a => {
+        if (a.partner && (a.zone ?? 0) !== 0) return;
+        const count = a.units || (a.layouts || []).length;
+        const add = (building, mode) => {
+            if (!envModes.has(building)) envModes.set(building, []);
+            for (let k = 0; k < count; k++) envModes.get(building).push(mode);
+        };
+        add(a.building, a.pair_modes ? a.pair_modes[0] : a.mode);
+        if (a.partner) add(a.partner[0], a.pair_modes ? a.pair_modes[1] : a.mode);
     });
-
-    const categorySections = FACILITY_CATEGORIES.map(category => {
-        const categorySteps = byCategory.get(category);
-        if (categorySteps.length === 0) return '';
-        return `
-            <div class="facility-category">
-                <h4 class="facility-category-title">${category}</h4>
-                ${facilityPlanTable(categorySteps)}
-            </div>
-        `;
+    const body = order.map(f => {
+        const { count, level } = ownedUnits(f.name);
+        if (!count) return '';
+        const name = `<span>${f.name}</span>${level ? ` ${level}` : ''}`;
+        if (isGrowing({ facility: f.name })) {
+            const used = Math.min(count, rows
+                .filter(step => step.facility === f.name && step.status === 'producing')
+                .reduce((sum, step) => sum + step.facility_count, 0));
+            const plots = n => `${n} <span>${n === 1 ? 'plot' : 'plots'}</span>`;
+            return (used ? row('status-producing', name, plots(used), jumpLink('planting-card', 'Crops: see the Planting Plan')) : '')
+                + (count > used ? row('status-idle', name, plots(count - used), unused) : '');
+        }
+        if (f.category === 'Environment') {
+            // Runs of units in the same mode, then the unused ones.
+            const modes = (envModes.get(f.name) || []).slice(0, count);
+            const runs = [];
+            modes.forEach(mode => {
+                if (runs.length && runs[runs.length - 1].mode === mode) runs[runs.length - 1].n++;
+                else runs.push({ mode, n: 1 });
+            });
+            let from = 1;
+            let out = '';
+            runs.forEach(({ mode, n }) => {
+                const tag = SINGLE_MODE_BUILDINGS.has(f.name) ? '' : `${modeTag(mode)} `;
+                out += row('status-producing', name, units(from, n), jumpLink('environment-card', `${tag}<span>see Environment Buildings</span>`));
+                from += n;
+            });
+            if (from <= count) out += row('status-idle', name, units(from, count - from + 1), unused);
+            return out;
+        }
+        // Units on electricity first, then those an Aniimo works, then the unused ones.
+        const working = rows.filter(step => step.facility === f.name && step.status === 'producing')
+            .sort((a, b) => Number(!!b.is_emode) - Number(!!a.is_emode));
+        let from = 1;
+        let out = '';
+        working.forEach(step => {
+            const n = Math.min(step.facility_count, count - from + 1);
+            if (n <= 0) return;
+            const producing = `${step.producing ?? recipeName(step.item_name, step.facility)}${rowTags(step)}`;
+            const why = step.scheduled && !step.item_name ? jumpLink('rotation-card', rowReason(step)) : rowReason(step);
+            out += row('status-producing', name, units(from, n), producing, aniimoLabel(step), why);
+            from += n;
+        });
+        if (from <= count) out += row('status-idle', name, units(from, count - from + 1), unused);
+        return out;
     }).join('');
-    container.innerHTML = environmentSections + powerSections + categorySections + rotationSection(plan);
+    return `
+        <div class="table-wrapper">
+            <table class="facility-plan-table facility-overview-table">
+                <thead><tr><th>Facility</th><th>#</th><th>Producing</th><th>Suggested ability</th><th>Purpose</th></tr></thead>
+                <tbody>${body}</tbody>
+            </table>
+        </div>`;
+}
+
+// Numbers the result cards that are build steps (Planting Plan, Seeds to Plant, ...) 1, 2, 3 in
+// the order they're shown, skipping any the plan has nothing for.
+function numberResultSteps() {
+    let n = 0;
+    document.querySelectorAll('#results-content > .card').forEach(card => {
+        const number = card.querySelector('h2 .step-num');
+        if (number && card.style.display !== 'none') number.textContent = ++n;
+    });
 }
 
 // Re-renders "Your Rate" from `lastPlan` at whichever unit is currently selected in the
@@ -5529,7 +5141,6 @@ function displayPlan(plan) {
 
     updateRateDisplay(!rateUnitChosen);
     renderGoalTargets(plan);
-    renderHomelandLayout(plan);
 
     // Said only when the plan might not be the best: the solver ran out of time, or the backup
     // planner made it.
@@ -5565,6 +5176,7 @@ function displayPlan(plan) {
     renderProfitBreakdown(plan);
     renderFacilityPlan(plan);
     renderAniimoSummary(plan);
+    numberResultSteps();
     // The page stays where the player is; the results appear without scrolling to them.
 }
 
@@ -5638,7 +5250,6 @@ async function runFindPlan() {
     rankingsBySetup = {};
     stopRanking();
     stopSetupSolve();
-    stopLayout();
     if (pendingWorkerRequests.size > 0) restartWorker();
     try {
         const input = getPlanInputValues();
@@ -5762,16 +5373,16 @@ async function runFindPlan() {
             }
         }
 
-        // The layout and the power gauge show the units the plan runs on electricity.
+        // The facility plan and the power gauge show the units the plan runs on electricity.
         if (pickedPower && bestPlan.success) input.emode_facility_counts = planEmodeCounts(bestPlan);
 
         finishSolveSteps();
         plansBySetup[bestSetup] = bestPlan;
         showSelectedPlan();
         updatePowerGauge(input.emode_facility_counts);
-        // With no plan there's nothing to lay out or improve on.
+        // With no plan there's nothing to improve on.
         if (!plansBySetup[bestSetup].success && progress) {
-            progress.steps.forEach(s => { if ((s.key === 'layout' || s.key === 'improve') && s.state === 'pending') s.state = 'skipped'; });
+            progress.steps.forEach(s => { if (s.key === 'improve' && s.state === 'pending') s.state = 'skipped'; });
             renderProgress();
         }
 
@@ -6098,7 +5709,6 @@ async function initApp() {
     attachSeasonHandlers();
     attachRotationHandlers();
     attachRosterHandlers();
-    attachLayoutHandlers();
     attachPriorityHandlers();
     showAniimoSetup();
     applyConfigMode();
