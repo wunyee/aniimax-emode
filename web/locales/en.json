@@ -906,5 +906,6 @@
   "{time} per batch in this plan",
   "base {time}",
   "Needs {environment}",
-  "Used for"
+  "Used for",
+  "Overlap"
 ]
