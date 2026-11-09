@@ -4875,7 +4875,10 @@ function renderPlantingPlan(plan, steps) {
     const environment = step => {
         if (step.environment) return jumpLink('environment-card', modeTag(step.environment));
         const outside = /grown without (\w+) at (\d+)% speed/.exec(step.reason || '');
-        return outside ? `<span>Can grow outside ${outside[1]} coverage (${outside[2]}% growth speed)</span>` : '-';
+        if (!outside) return '-';
+        const text = `<span>Can grow outside ${outside[1]} coverage (${outside[2]}% growth speed)</span>`;
+        // The building's section lists these crops, when the plan has that building at all.
+        return document.getElementById('environment-card').style.display === 'none' ? text : jumpLink('environment-card', text);
     };
     const body = crops.map(step => `
                     <tr class="status-producing">

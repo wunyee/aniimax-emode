@@ -3131,6 +3131,17 @@ tr:hover .skip-row,
     text-decoration-thickness: 2px;
 }
 
+/* A mode tag is inline-block, so the link's underline doesn't reach it on its own. */
+.jump-link .env-mode-tag {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.jump-link:hover .env-mode-tag {
+    text-decoration-thickness: 2px;
+    background: color-mix(in srgb, var(--tint) 30%, transparent);
+}
+
 .card {
     scroll-margin-top: 1rem;
 }
