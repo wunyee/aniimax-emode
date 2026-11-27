@@ -45,7 +45,7 @@ export const FACILITIES = [
     },
     {
         name: 'Tidewhisper Sandcastle', slug: 'tidewhisper-sandcastle', defaultCount: 0, category: 'Aniimo Materials', hasWorker: true, ability: 'Leisure', personality: 'Judicious',
-        unlocks: { 1: 5, 2: 8, 3: 13, 4: 19, 5: 22 },
+        unlocks: { 1: 5, 2: 8, 3: 13, 4: 20, 5: 22 },
         counts: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
         tooltip: "Lv.1: Sea Salt&#10;Lv.2: Quick Sea Salt&#10;Lv.3: Pearl (needs Warm)&#10;Lv.4: Quick Pearl (needs Warm)&#10;Lv.5: Sweet Cone (needs Freeze)"
     },
@@ -344,7 +344,7 @@ export const LEVEL_UP_COSTS = {
     19: { coins: 17100000, items: [['densified_timber_component', 400], ['microcrystalline_ore_plate', 220]] },
     20: { coins: 20800000, items: [['densified_timber_component', 490], ['microcrystalline_ore_plate', 270]] },
     // RV 21 and 22's Microcrystalline Ore Plates as the game corrected them after the 10/29 update;
-    // the game files still say 3720 and 10580.
+    // build 4057889's files say the same.
     21: { coins: 34300000, items: [['densified_timber_component', 830], ['microcrystalline_ore_plate', 460]] },
     22: { coins: 52600000, items: [['densified_timber_component', 1190], ['microcrystalline_ore_plate', 1320]] },
 };
