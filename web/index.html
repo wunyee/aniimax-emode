@@ -246,6 +246,22 @@
                             </div>
                             <p class="hint small">Each Bench and Kiln makes one tier unless you switch it; with switching (at most once every so many hours, up to 24), one can make several tiers in turn, and the plan says what to make and when to switch. Switching more often only times the switches more closely: the plan still gets the level-up in soonest first, then switches as few times as it can.</p>
                         </div>
+                        <div class="option-panel">
+                            <p class="option-title">Resource Exchange</p>
+                            <div class="option-switches exchange-row">
+                                <label class="priority-switch">
+                                    <input type="checkbox" role="switch" id="level-up-exchange" checked>
+                                    <span class="switch-track" aria-hidden="true"></span>
+                                    <span>Swap Wood Blocks and Mineral Sand</span>
+                                </label>
+                                <label class="option-inline" id="exchange-per-week-field">
+                                    <span>Up to</span>
+                                    <input type="number" id="exchange-per-week" min="0" step="1000" value="160000" inputmode="numeric">
+                                    <span>a week each way</span>
+                                </label>
+                            </div>
+                            <p class="hint small">The Home Shop's Resource Exchange swaps them one for one in bundles of 1,000, 5,000 or 10,000, each up to 10 times a week: 160,000 each way. The plan swaps whole bundles and takes this week's swaps as still unused, so a Mine can make Wood Blocks and a Woodland Mineral Sand.</p>
+                        </div>
                     </div>
                 </div>
 

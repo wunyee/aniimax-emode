@@ -139,6 +139,9 @@ pub struct ExactPlan {
     /// When planning with the player's roster, `(building, member, share of its day)` for each
     /// environment building kind a member staffs (see [`crate::models::Crew`]).
     pub staffing: Vec<(String, usize, f64)>,
+    /// Wood Blocks swapped for Mineral Sand a second at the Resource Exchange (negative: Mineral
+    /// Sand for Wood Blocks); 0 outside a level-up or without the exchange.
+    pub exchange: f64,
 }
 
 /// What a plan optimizes.
@@ -186,6 +189,19 @@ pub struct LevelUp {
     pub cost: Vec<(String, f64)>,
     #[serde(default)]
     pub stock: Vec<(String, f64)>,
+    /// How many Wood Blocks the Home Shop's Resource Exchange swaps for Mineral Sand a week, and
+    /// as many the other way, one for one (`shop_commodity_data` 500003-500008: 1000, 5000 and
+    /// 10000 at a time, each ten times a week, so 160000 with every bundle). 0 for none. A plan
+    /// takes this week's swaps as still unused, so a level-up can swap up to this many at once and
+    /// as many again for each week it takes: `exchange_limit`.
+    #[serde(default)]
+    pub exchange_per_week: f64,
+    /// The Resource Exchange only swaps whole bundles (see [`EXCHANGE_BUNDLE`]), so once a solve
+    /// has found how much to swap, the planner fixes the total for the whole level-up to a whole
+    /// number of bundles and solves again: Wood Blocks swapped for Mineral Sand per level-up,
+    /// negative for the other way. `None` leaves it to the solver.
+    #[serde(default)]
+    pub exchange_total: Option<f64>,
 }
 
 impl LevelUp {
@@ -197,7 +213,29 @@ impl LevelUp {
     pub fn ready(&self) -> bool {
         self.cost.iter().all(|(name, amount)| Self::amount(&self.stock, name) >= *amount)
     }
+
+    /// The most Wood Blocks or Mineral Sand the Resource Exchange can swap a second either way at
+    /// `pace` level-ups a day: this week's swaps spread over the level-up, plus a week's worth
+    /// for every week after, `C * (1 / T + 1 / week)` for a level-up taking `T`.
+    pub fn exchange_limit(&self, pace: f64) -> f64 {
+        let (per_pace, base) = self.exchange_terms();
+        per_pace * pace + base
+    }
+
+    /// `exchange_limit` as `(per unit of pace, constant)`, for the model.
+    fn exchange_terms(&self) -> (f64, f64) {
+        let week = self.exchange_per_week.max(0.0);
+        (week / PACE_UNIT, week / SECONDS_PER_WEEK)
+    }
 }
+
+const SECONDS_PER_WEEK: f64 = 7.0 * 86_400.0;
+
+/// The smallest bundle the Resource Exchange swaps: every swap is 1000, 5000 or 10000 at a time.
+pub const EXCHANGE_BUNDLE: f64 = 1000.0;
+
+/// The two items the Resource Exchange swaps, one for one.
+pub const EXCHANGE_ITEMS: (&str, &str) = ("wood_block", "mineral_sand");
 
 /// Seconds per unit of pace: a pace of 1 is one level-up per day. Keeps the pace variable near 1
 /// rather than near 1e-6, where a solver's absolute tolerances would swamp it.
@@ -263,6 +301,9 @@ enum VarKind<'a> {
     Staff { building: String, member: usize },
     /// How many units of a facility run on electricity (see [`crate::models::PowerGrid`]).
     Electric(String),
+    /// Items swapped a second at the Resource Exchange: Wood Blocks for Mineral Sand
+    /// (`to_sand`), or the other way.
+    Exchange { to_sand: bool },
 }
 
 /// One linear constraint: `(variable, coefficient)` terms, comparison, right-hand side.
@@ -295,6 +336,12 @@ const BUILDING_TIE_BREAK: f64 = 1e-5;
 /// What each electric unit kept busy all the time is worth in the objective, like
 /// [`BUILDING_TIE_BREAK`]: of plans otherwise equal, the one working most on electricity wins.
 const ELECTRIC_TIE_BREAK: f64 = 1e-6;
+
+/// Taken off the objective for each Wood Block or Mineral Sand swapped a second at the Resource
+/// Exchange: of plans otherwise equal, the one swapping least. Swapping a whole week's 160000 in
+/// a day (about 1.9 a second) costs under 1e-6, far below anything a plan earns or a level-up's
+/// pace.
+const EXCHANGE_TIE_BREAK: f64 = 3e-7;
 
 impl<'a> Model<'a> {
     fn add(&mut self, objective: f64, bounds: (f64, f64), integer: bool, kind: VarKind<'a>) -> usize {
@@ -479,6 +526,25 @@ fn build_model<'a>(
         for (name, _) in level_up.cost.iter().chain(&level_up.stock) {
             if name != "coins" {
                 balance.entry(name.as_str()).or_default();
+            }
+        }
+        let (swap_per_pace, base) = level_up.exchange_terms();
+        if base > 0.0 {
+            for to_sand in [true, false] {
+                let swap = model.add(0.0, (0.0, f64::INFINITY), false, VarKind::Exchange { to_sand });
+                model.constrain(vec![(swap, 1.0), (pace, -swap_per_pace)], ComparisonOp::Le, base);
+                if let Some(total) = level_up.exchange_total {
+                    // `total` over a level-up taking PACE_UNIT / pace seconds.
+                    let this_way = if to_sand { total.max(0.0) } else { (-total).max(0.0) };
+                    if this_way > 0.0 {
+                        model.constrain(vec![(swap, PACE_UNIT), (pace, -this_way)], ComparisonOp::Eq, 0.0);
+                    } else {
+                        model.constrain(vec![(swap, 1.0)], ComparisonOp::Le, 0.0);
+                    }
+                }
+                let sign = if to_sand { 1.0 } else { -1.0 };
+                balance.entry(EXCHANGE_ITEMS.0).or_default().push((swap, -sign));
+                balance.entry(EXCHANGE_ITEMS.1).or_default().push((swap, sign));
             }
         }
         for (&name, terms) in &mut balance {
@@ -784,6 +850,13 @@ fn build_model<'a>(
         model.objective[v] -= BUILDING_TIE_BREAK * buildings;
         model.tiebreak.push((v, BUILDING_TIE_BREAK * buildings));
     }
+    // Of plans otherwise equal, the fewest swaps at the Resource Exchange: only what's needed.
+    for v in 0..model.kinds.len() {
+        if let VarKind::Exchange { .. } = model.kinds[v] {
+            model.objective[v] -= EXCHANGE_TIE_BREAK;
+            model.tiebreak.push((v, EXCHANGE_TIE_BREAK));
+        }
+    }
     // Of plans otherwise equal, the most work on electricity (see `PowerGrid`): each electric
     // unit kept busy is an Aniimo saved. Not for a level-up material an Aniimo makes faster,
     // though, when the plan picks the units: there it leans the other way, since a level-up's
@@ -1071,9 +1144,11 @@ fn plan_from(model: &Model, value: f64, upper_bound: f64, proven_optimal: bool, 
     let mut pairs: Vec<ExactPair> = Vec::new();
     let mut pace = None;
     let mut staffing = Vec::new();
+    let mut exchange = 0.0;
     for (i, (kind, &v)) in model.kinds.iter().zip(values).enumerate() {
         match kind {
             VarKind::Pace => pace = Some(v),
+            VarKind::Exchange { to_sand } if v > 1e-9 => exchange += if *to_sand { v } else { -v },
             VarKind::Staff { building, member } if v > 1e-9 => staffing.push((building.clone(), *member, v)),
             VarKind::Rate(recipe) if v > 1e-9 => {
                 recipe_rates.insert(recipe.name.clone(), v);
@@ -1139,6 +1214,7 @@ fn plan_from(model: &Model, value: f64, upper_bound: f64, proven_optimal: bool, 
         pairs,
         pace,
         staffing,
+        exchange,
     }
 }
 
@@ -1211,6 +1287,20 @@ pub fn check_plan(
         // An item sold for another currency (Aniimo EXP, Aniipods) leaves the balance the same
         // way, but earns nothing towards `currency`.
         earned += sold * item.earns(currency);
+    }
+    if plan.exchange != 0.0 {
+        let cap = level_up.zip(plan.pace).map_or(0.0, |(l, pace)| l.exchange_limit(pace));
+        if plan.exchange.abs() > cap * (1.0 + TOLERANCE) + TOLERANCE {
+            return Err(format!("swaps {}/s at the Resource Exchange but it allows {cap}/s", plan.exchange.abs()));
+        }
+        *made.entry(EXCHANGE_ITEMS.0).or_default() -= plan.exchange;
+        *made.entry(EXCHANGE_ITEMS.1).or_default() += plan.exchange;
+    }
+    if let (Some(total), Some(pace)) = (level_up.and_then(|l| l.exchange_total), plan.pace.filter(|p| *p > 0.0)) {
+        let swapped = plan.exchange * PACE_UNIT / pace;
+        if (swapped - total).abs() > 1e-3 * total.abs().max(1.0) {
+            return Err(format!("swaps {swapped} at the Resource Exchange but {total} was set"));
+        }
     }
     if let Some(level_up) = level_up {
         let pace = plan.pace.ok_or("the plan has no level-up pace")?;
@@ -1349,6 +1439,9 @@ pub struct LpProblem {
     /// `(variable, weight)` to add back to the solver's objective to take the tie-break out of it
     /// (see [`BUILDING_TIE_BREAK`]), before using it as a floor for a later solve.
     pub tiebreak: Vec<(usize, f64)>,
+    /// The Resource Exchange's `[Wood Blocks to Mineral Sand, the other way]` variables, if the
+    /// model has them, so the caller can read how much a solve swaps.
+    pub exchange: Option<(usize, usize)>,
 }
 
 /// The model in CPLEX LP format, for solving with an external solver (a solver may leave out any
@@ -1394,7 +1487,9 @@ pub fn write_lp(
         }
     }
     out.push_str("End\n");
-    LpProblem { lp: out, variables: model.objective.len(), tiebreak: model.tiebreak.clone() }
+    let swap = |way: bool| model.kinds.iter().position(|k| matches!(k, VarKind::Exchange { to_sand } if *to_sand == way));
+    let exchange = swap(true).zip(swap(false));
+    LpProblem { lp: out, variables: model.objective.len(), tiebreak: model.tiebreak.clone(), exchange }
 }
 
 /// Builds an [`ExactPlan`] from an external solver's variable values (in [`write_lp`]'s `x0`,
@@ -1532,6 +1627,10 @@ pub fn net_rates(exact: &ExactPlan, items: &[ProductionItem]) -> BTreeMap<String
     }
     for (name, &sold) in &exact.sold {
         *net.entry(name.clone()).or_default() -= sold;
+    }
+    if exact.exchange != 0.0 {
+        *net.entry(EXCHANGE_ITEMS.0.to_string()).or_default() -= exact.exchange;
+        *net.entry(EXCHANGE_ITEMS.1.to_string()).or_default() += exact.exchange;
     }
     net
 }

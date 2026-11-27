@@ -384,6 +384,14 @@ function rotationHours() {
     return Number.isFinite(hours) && hours >= 1 ? Math.min(24, hours) : 24;
 }
 
+// How many Wood Blocks and Mineral Sand the Resource Exchange swaps a week each way (see
+// `LevelUp::exchange_per_week` in exact.rs): 0 with it switched off.
+function exchangePerWeek() {
+    if (!document.getElementById('level-up-exchange')?.checked) return 0;
+    const amount = Math.round(Number(document.getElementById('exchange-per-week')?.value));
+    return Number.isFinite(amount) && amount > 0 ? amount : 0;
+}
+
 // A row whose recipe shares its units' time with others at the facility: a level-up material,
 // when the player switches the Benches and Kilns between tiers.
 const sharesUnits = step => step.status === 'producing' && !step.scheduled && !!lastPlanInput?.rotate_tiers
@@ -800,7 +808,7 @@ function getPersistedFieldIds() {
         'rate-unit', 'season-on', 'season-id', 'season-currency-per-day',
         'aniimo-best', 'aniimo-minimum', 'aniimo-custom',
         'power-grid-rate', 'emode-simple-on', 'simple-power-grid-rate',
-        'generator-capacity', 'simple-generator-capacity', 'level-up-exp', 'level-up-aniipods', 'rotate-tiers', 'rotate-hours',
+        'generator-capacity', 'simple-generator-capacity', 'level-up-exp', 'level-up-aniipods', 'rotate-tiers', 'rotate-hours', 'level-up-exchange', 'exchange-per-week',
         ...SEASONS.flatMap(season => season.crops.map(crop => `season-min-${crop}`))
     ];
 }
@@ -1968,6 +1976,16 @@ function renderSeason() {
         </label>`).join('');
 }
 
+function attachExchangeHandlers() {
+    const toggle = document.getElementById('level-up-exchange');
+    const field = document.getElementById('exchange-per-week-field');
+    const amount = document.getElementById('exchange-per-week');
+    const sync = () => { field.hidden = !toggle.checked; };
+    toggle.addEventListener('change', sync);
+    amount.addEventListener('change', () => { amount.value = Math.max(0, Math.round(Number(amount.value) || 0)); });
+    sync();
+}
+
 function attachRotationHandlers() {
     const toggle = document.getElementById('rotate-tiers');
     const field = document.getElementById('rotate-hours-field');
@@ -2423,6 +2441,8 @@ function renderStrategy() {
     renderSeason();
     const rotateField = document.getElementById('rotate-hours-field');
     if (rotateField) rotateField.hidden = !document.getElementById('rotate-tiers').checked;
+    const exchangeField = document.getElementById('exchange-per-week-field');
+    if (exchangeField) exchangeField.hidden = !document.getElementById('level-up-exchange').checked;
     const levelUp = isLevelUpStrategy();
     document.getElementById('level-up-config').style.display = levelUp ? 'block' : 'none';
     document.getElementById('priorities-config').style.display = levelUp ? 'none' : 'block';
@@ -2481,6 +2501,7 @@ function levelUpInput() {
     return {
         cost: [['coins', cost.coins], ...cost.items],
         stock: stockNames(cost).filter(name => stockAmount(name) > 0).map(name => [name, stockAmount(name)]),
+        exchange_per_week: exchangePerWeek(),
     };
 }
 
@@ -2574,9 +2595,42 @@ function renderLevelUp(plan) {
             <thead><tr><th>Cost</th><th>Need</th><th>Have</th><th id="level-up-rate-head"></th><th>Ready in</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>
-        ${coinsNote}${slowNote}`;
+        ${exchangeNote(report)}${coinsNote}${slowNote}`;
     document.getElementById('level-up-rate-head').appendChild(select);
     rateBlock.style.display = 'none';
+}
+
+// The Resource Exchange's bundles, largest first, and how many of each it swaps a week.
+const EXCHANGE_BUNDLES = [10000, 5000, 1000];
+const EXCHANGE_BUNDLE_LIMIT = 10;
+
+// Which bundles make up `amount` (a whole number of the smallest), fewest swaps first within a
+// week's limits, as `[[bundle, times], ...]`; null if one week's limits can't.
+function exchangeBundles(amount) {
+    let left = amount;
+    const picks = [];
+    for (const bundle of EXCHANGE_BUNDLES) {
+        const times = Math.min(EXCHANGE_BUNDLE_LIMIT, Math.floor(left / bundle));
+        if (times > 0) picks.push([bundle, times]);
+        left -= times * bundle;
+    }
+    return left > 0 ? null : picks;
+}
+
+// What to swap at the Resource Exchange for the level-up, all told, and which bundles to swap it
+// in; empty if nothing. The planner swaps whole bundles (see `bundleExchange` in worker.js).
+function exchangeNote(report) {
+    const smallest = EXCHANGE_BUNDLES[EXCHANGE_BUNDLES.length - 1];
+    const swapped = Math.round(Math.abs(report.exchange || 0) * report.seconds / smallest) * smallest;
+    if (swapped < smallest) return '';
+    const text = report.exchange > 0
+        ? `Resource Exchange: swap ${formatNumber(swapped)} Wood Blocks for Mineral Sand`
+        : `Resource Exchange: swap ${formatNumber(swapped)} Mineral Sand for Wood Blocks`;
+    const picks = exchangeBundles(swapped);
+    const bundles = picks
+        ? picks.map(([bundle, times]) => `${formatNumber(bundle)} × ${times}`).join(' + ')
+        : `Over ${Math.ceil(swapped / (EXCHANGE_BUNDLES.reduce((sum, b) => sum + b, 0) * EXCHANGE_BUNDLE_LIMIT))} weeks`;
+    return `<p class="level-up-note exchange-note"><span>${text}</span> (<span class="exchange-bundles">${bundles}</span>)</p>`;
 }
 
 // Why the level-up's slowest cost `r` takes as long as it does: for a Bench or Kiln tier,
@@ -2601,7 +2655,9 @@ function slowestReason(plan, r) {
         const amount = recipeIndex.find(x => x.name === chain[t])?.amounts?.[0] || 1;
         need = Math.max(0, need * amount - (stock[chain[t - 1]] || 0));
     }
-    const rate = (plan.byproduct_rates || []).filter(([resource]) => byproductItemOf(resource) === raw).reduce((sum, [, v]) => sum + v, 0);
+    // What the Resource Exchange swaps in counts as coming in too (or out, the other way).
+    const swapped = (plan.level_up?.exchange || 0) * (raw === 'mineral_sand' ? 1 : raw === 'wood_block' ? -1 : 0);
+    const rate = (plan.byproduct_rates || []).filter(([resource]) => byproductItemOf(resource) === raw).reduce((sum, [, v]) => sum + v, 0) + swapped;
     if (!(rate > 0)) return '';
     const rawSeconds = need / rate;
     const facility = recipeIndex.find(x => x.name === r.name)?.facility || '';
@@ -5711,6 +5767,7 @@ async function initApp() {
     renderSpecialRecipes();
     attachSeasonHandlers();
     attachRotationHandlers();
+    attachExchangeHandlers();
     attachRosterHandlers();
     attachPriorityHandlers();
     showAniimoSetup();

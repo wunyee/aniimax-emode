@@ -3,7 +3,7 @@
 //! where worked out by hand, earns exactly what the arithmetic in the comments says.
 
 use aniimax::data::{load_all_data, load_aniimo_requirements};
-use aniimax::exact::{check_plan, net_rates, solve_exact, to_production_plan, ExactPlan, Goal, LevelUp, PACE_UNIT};
+use aniimax::exact::{check_plan, net_rates, solve_exact, to_production_plan, ExactPlan, Goal, LevelUp, EXCHANGE_BUNDLE, PACE_UNIT};
 use aniimax::models::{AniimoSetup, FacilityCounts, ModuleLevels, ProductionItem};
 use aniimax::optimizer::find_production_plan;
 use std::path::Path;
@@ -150,7 +150,7 @@ fn exact_grows_crops_without_their_environment() {
 
 fn level_up(cost: &[(&str, f64)], stock: &[(&str, f64)]) -> LevelUp {
     let list = |l: &[(&str, f64)]| l.iter().map(|(n, a)| (n.to_string(), *a)).collect();
-    LevelUp { cost: list(cost), stock: list(stock) }
+    LevelUp { cost: list(cost), stock: list(stock), ..Default::default() }
 }
 
 /// Solves a level-up in both stages and checks the plan: the soonest level-up, then the most
@@ -228,6 +228,42 @@ fn exact_level_up_makes_its_items_from_byproducts() {
     let no_bench = FacilityCounts::only(&[("Farmland", 6, 2), ("Woodland", 3, 2), ("Mine", 2, 2), ("Chimney Kiln", 1, 1)]);
     let fastest = solve_exact(&items, "coins", &no_bench, &ModuleLevels::default(), Goal::LevelUp(&cost), None, None).unwrap();
     assert!(fastest.objective < 1e-9, "pace {} without a Bench", fastest.objective);
+}
+
+// The Home Shop's Resource Exchange swaps Wood Blocks and Mineral Sand one for one, up to a
+// weekly amount each way: with no Mine, the Mineral Sand comes from Woodland's Wood Blocks, and
+// no more is swapped than the level-up needs.
+#[test]
+fn exact_level_up_swaps_wood_blocks_for_mineral_sand() {
+    let Some(items) = load_items() else { return };
+    let counts = FacilityCounts::only(&[("Farmland", 6, 2), ("Woodland", 3, 2)]);
+    let cost = [("coins", 32000.0), ("wood_block", 1300.0), ("mineral_sand", 700.0)];
+    let without = level_up(&cost, &[]);
+    let fastest = solve_exact(&items, "coins", &counts, &ModuleLevels::default(), Goal::LevelUp(&without), None, None).unwrap();
+    assert!(fastest.objective < 1e-9, "pace {} without a Mine or the exchange", fastest.objective);
+
+    let with = LevelUp { exchange_per_week: 160_000.0, ..without.clone() };
+    let (plan, seconds) = solve_level_up(&items, &counts, &with);
+    assert!(plan.exchange > 0.0, "{plan:?}");
+    assert!(plan.exchange <= with.exchange_limit(PACE_UNIT / seconds) * (1.0 + 1e-6));
+    let net = net_rates(&plan, &items);
+    assert!(net["mineral_sand"] * seconds >= 700.0 * (1.0 - 2e-4));
+    assert!(net["wood_block"] * seconds >= 1300.0 * (1.0 - 2e-4));
+    // Only what the Mineral Sand needs, give or take what the plan stocks up beyond the cost.
+    assert!(plan.exchange * seconds <= 700.0 * 1.5, "swapped {} for 700 Mineral Sand", plan.exchange * seconds);
+
+    // Swaps come in bundles of 1000 at the least: fixed to the next whole bundle, the plan swaps
+    // exactly that over the level-up (and passes its re-check, in `solve_level_up`).
+    let rounded = (plan.exchange * seconds / EXCHANGE_BUNDLE).ceil() * EXCHANGE_BUNDLE;
+    let fixed = LevelUp { exchange_total: Some(rounded), ..with.clone() };
+    let (plan, seconds) = solve_level_up(&items, &counts, &fixed);
+    assert!((plan.exchange * seconds - rounded).abs() < 1e-3 * rounded, "swapped {} for {rounded}", plan.exchange * seconds);
+
+    // A level-up of Wood Blocks only, with a Mine making the Mineral Sand: nothing to swap.
+    let mine = FacilityCounts::only(&[("Farmland", 6, 2), ("Woodland", 3, 2), ("Mine", 2, 2)]);
+    let wood = LevelUp { exchange_per_week: 160_000.0, ..level_up(&[("coins", 800.0), ("wood_block", 25.0)], &[]) };
+    let (plan, _) = solve_level_up(&items, &mine, &wood);
+    assert!(plan.exchange <= 1e-9, "swapped {}/s with no need", plan.exchange);
 }
 
 // A Bench or Kiln is set to one recipe and left on it, so Standard Planks, made from Rough

@@ -940,6 +940,11 @@ tbody tr:first-child td {
     display: none;
 }
 
+/* Six digits: a week's Resource Exchange swaps. */
+.option-inline #exchange-per-week {
+    width: 7rem;
+}
+
 /* A legend line wraps as one block beside its swatch. */
 .power-legend-text {
     flex: 1;

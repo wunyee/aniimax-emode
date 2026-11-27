@@ -108,8 +108,14 @@ async function exactPlanJson(pkg, payload, step = () => {}, first = () => {}) {
         if (!fastest) throw new Error('no plan found for the level-up');
         if (stage.floors.length === 0) first({ measure: 'level_up', objective: fastest.objective, proven: fastest.proven });
         if (fastest.objective > 1e-9) {
-            allProven &&= fastest.proven;
-            stage.pace = fastest.objective;
+            let best = fastest;
+            // The Resource Exchange only swaps whole bundles: fix the swap to a whole number of
+            // them, below or above what the solve wanted, whichever levels up sooner, and keep it
+            // fixed from here on.
+            const bundled = await bundleExchange(pkg, payload, levelUp, fastest);
+            if (bundled) ({ payload, solved: best } = bundled);
+            allProven &&= best.proven;
+            stage.pace = best.objective;
         } else {
             levelUpNote = 'unreachable';
         }
@@ -202,6 +208,39 @@ async function exactPlanJson(pkg, payload, step = () => {}, first = () => {}) {
     if (!levelUpNote) return json;
     plan.level_up_note = levelUpNote;
     return JSON.stringify(plan);
+}
+
+// The smallest bundle the Resource Exchange swaps (see `EXCHANGE_BUNDLE` in exact.rs).
+const EXCHANGE_BUNDLE = 1000;
+
+// For a level-up `fastest` solved from `problem` with Resource Exchange swaps, `{ payload,
+// solved }` with the swap over the whole level-up fixed to whole bundles (see
+// `LevelUp::exchange_total` in exact.rs). Null if there's no exchange to fix.
+//
+// The pace only falls the further the swap moves from what `fastest` wanted either way (scaling
+// a whole plan down keeps its swap per level-up), so the best whole number of bundles is the one
+// just below or just above it. The nearer is solved first; if it's as fast as `fastest`, nothing
+// can beat it and the other isn't needed.
+async function bundleExchange(pkg, payload, problem, fastest) {
+    if (!problem.exchange) return null;
+    const [toSand, toWood] = problem.exchange;
+    const total = (fastest.values[toSand] - fastest.values[toWood]) * 86400 / fastest.objective;
+    const bundles = Math.abs(total) / EXCHANGE_BUNDLE;
+    const below = Math.floor(bundles + 1e-6);
+    const above = Math.ceil(bundles - 1e-6);
+    const counts = above === below ? [below] : bundles - below <= above - bundles ? [below, above] : [above, below];
+    let best = null;
+    for (const count of counts) {
+        const input = JSON.parse(payload);
+        input.level_up.exchange_total = Math.sign(total) * count * EXCHANGE_BUNDLE;
+        const json = JSON.stringify(input);
+        const solved = await solveModel(JSON.parse(pkg.exact_level_up_problem(json)));
+        if (solved && solved.objective > 1e-9 && (!best || solved.objective > best.solved.objective)) {
+            best = { payload: json, solved };
+        }
+        if (best && best.solved.objective >= fastest.objective * (1 - 1e-4)) break;
+    }
+    return best;
 }
 
 // Ranks changes the player could make (see `rankImprovements` in app.js). `payload` is

@@ -1323,6 +1323,10 @@ pub struct JsLevelUpReport {
     /// tier), as `(item, amount)`.
     #[serde(default)]
     pub leftovers: Vec<(String, f64)>,
+    /// Wood Blocks swapped for Mineral Sand a second at the Resource Exchange (negative: Mineral
+    /// Sand for Wood Blocks).
+    #[serde(default)]
+    pub exchange: f64,
 }
 
 /// One cost of a level-up and how the plan covers it.
@@ -1543,7 +1547,8 @@ pub fn exact_problem(input_json: &str, stage_json: &str) -> String {
 
 /// `{"lp", "variables", "tiebreak"}` for a model (see [`crate::exact::LpProblem`]).
 fn lp_json(problem: &crate::exact::LpProblem) -> String {
-    serde_json::json!({ "lp": problem.lp, "variables": problem.variables, "tiebreak": problem.tiebreak }).to_string()
+    serde_json::json!({ "lp": problem.lp, "variables": problem.variables, "tiebreak": problem.tiebreak, "exchange": problem.exchange })
+        .to_string()
 }
 
 /// The solver's answer to [`exact_problem`]'s model.
@@ -1661,7 +1666,7 @@ fn level_up_report(
             (left >= 1.0).then(|| (name.to_string(), left))
         })
         .collect();
-    Some(JsLevelUpReport { seconds, requirements, leftovers })
+    Some(JsLevelUpReport { seconds, requirements, leftovers, exchange: exact.exchange })
 }
 
 fn no_plan() -> String {

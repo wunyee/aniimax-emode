@@ -907,5 +907,13 @@
   "base {time}",
   "Needs {environment}",
   "Used for",
-  "Overlap"
+  "Overlap",
+  "Resource Exchange",
+  "Swap Wood Blocks and Mineral Sand",
+  "Up to",
+  "a week each way",
+  "The Home Shop's Resource Exchange swaps them one for one in bundles of 1,000, 5,000 or 10,000, each up to 10 times a week: 160,000 each way. The plan swaps whole bundles and takes this week's swaps as still unused, so a Mine can make Wood Blocks and a Woodland Mineral Sand.",
+  "Resource Exchange: swap {n} Wood Blocks for Mineral Sand",
+  "Resource Exchange: swap {n} Mineral Sand for Wood Blocks",
+  "Over {n} weeks"
 ]

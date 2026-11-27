@@ -1085,5 +1085,13 @@
   "base {time}": "基本 {time}",
   "Needs {environment}": "需要{environment}",
   "Used for": "用於",
-  "Overlap": "環境重疊區域"
+  "Overlap": "環境重疊區域",
+  "Resource Exchange": "資源互換",
+  "Swap Wood Blocks and Mineral Sand": "木塊與礦砂互換",
+  "Up to": "每週最多",
+  "a week each way": "個（每個方向）",
+  "Resource Exchange: swap {n} Wood Blocks for Mineral Sand": "資源互換：用 {n} 個木塊換礦砂",
+  "Resource Exchange: swap {n} Mineral Sand for Wood Blocks": "資源互換：用 {n} 個礦砂換木塊",
+  "Over {n} weeks": "分 {n} 週換完",
+  "The Home Shop's Resource Exchange swaps them one for one in bundles of 1,000, 5,000 or 10,000, each up to 10 times a week: 160,000 each way. The plan swaps whole bundles and takes this week's swaps as still unused, so a Mine can make Wood Blocks and a Woodland Mineral Sand.": "家園商店的「資源互換」以 1:1 交換，只能整包換：每包 1,000、5,000 或 10,000 個，每種每週最多 10 次，每個方向每週 160,000 個。規劃只會換整包，並假設本週的次數還沒用掉，所以礦山也能幫忙湊木塊、林地也能幫忙湊礦砂。"
 }
