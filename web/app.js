@@ -384,9 +384,14 @@ function rotationHours() {
     return Number.isFinite(hours) && hours >= 1 ? Math.min(24, hours) : 24;
 }
 
+// Resource Exchange (Wood Blocks <-> Mineral Sand) is a time-limited event and currently
+// unavailable; set to `true` when it returns to re-enable the UI and planner swaps.
+const RESOURCE_EXCHANGE_ENABLED = false;
+
 // How many Wood Blocks and Mineral Sand the Resource Exchange swaps a week each way (see
 // `LevelUp::exchange_per_week` in exact.rs): 0 with it switched off.
 function exchangePerWeek() {
+    if (!RESOURCE_EXCHANGE_ENABLED) return 0;
     if (!document.getElementById('level-up-exchange')?.checked) return 0;
     const amount = Math.round(Number(document.getElementById('exchange-per-week')?.value));
     return Number.isFinite(amount) && amount > 0 ? amount : 0;
@@ -1002,6 +1007,7 @@ function loadInputsFromStorage(data) {
             }));
     }
     getPersistedFieldIds().forEach(id => {
+        if (!RESOURCE_EXCHANGE_ENABLED && id === 'level-up-exchange') return;
         if (!(id in data)) return;
         const el = document.getElementById(id);
         if (!el) return;
@@ -1977,9 +1983,19 @@ function renderSeason() {
 }
 
 function attachExchangeHandlers() {
+    const panel = document.getElementById('level-up-exchange-panel');
     const toggle = document.getElementById('level-up-exchange');
     const field = document.getElementById('exchange-per-week-field');
     const amount = document.getElementById('exchange-per-week');
+    if (panel) panel.hidden = !RESOURCE_EXCHANGE_ENABLED;
+    if (!toggle || !field || !amount) return;
+    toggle.disabled = !RESOURCE_EXCHANGE_ENABLED;
+    amount.disabled = !RESOURCE_EXCHANGE_ENABLED;
+    if (!RESOURCE_EXCHANGE_ENABLED) {
+        toggle.checked = false;
+        field.hidden = true;
+        return;
+    }
     const sync = () => { field.hidden = !toggle.checked; };
     toggle.addEventListener('change', sync);
     amount.addEventListener('change', () => { amount.value = Math.max(0, Math.round(Number(amount.value) || 0)); });
@@ -2441,8 +2457,10 @@ function renderStrategy() {
     renderSeason();
     const rotateField = document.getElementById('rotate-hours-field');
     if (rotateField) rotateField.hidden = !document.getElementById('rotate-tiers').checked;
+    const exchangePanel = document.getElementById('level-up-exchange-panel');
+    if (exchangePanel) exchangePanel.hidden = !RESOURCE_EXCHANGE_ENABLED;
     const exchangeField = document.getElementById('exchange-per-week-field');
-    if (exchangeField) exchangeField.hidden = !document.getElementById('level-up-exchange').checked;
+    if (exchangeField) exchangeField.hidden = !RESOURCE_EXCHANGE_ENABLED || !document.getElementById('level-up-exchange').checked;
     const levelUp = isLevelUpStrategy();
     document.getElementById('level-up-config').style.display = levelUp ? 'block' : 'none';
     document.getElementById('priorities-config').style.display = levelUp ? 'none' : 'block';
@@ -2620,6 +2638,7 @@ function exchangeBundles(amount) {
 // What to swap at the Resource Exchange for the level-up, all told, and which bundles to swap it
 // in; empty if nothing. The planner swaps whole bundles (see `bundleExchange` in worker.js).
 function exchangeNote(report) {
+    if (!RESOURCE_EXCHANGE_ENABLED) return '';
     const smallest = EXCHANGE_BUNDLES[EXCHANGE_BUNDLES.length - 1];
     const swapped = Math.round(Math.abs(report.exchange || 0) * report.seconds / smallest) * smallest;
     if (swapped < smallest) return '';
@@ -2656,7 +2675,7 @@ function slowestReason(plan, r) {
         need = Math.max(0, need * amount - (stock[chain[t - 1]] || 0));
     }
     // What the Resource Exchange swaps in counts as coming in too (or out, the other way).
-    const swapped = (plan.level_up?.exchange || 0) * (raw === 'mineral_sand' ? 1 : raw === 'wood_block' ? -1 : 0);
+    const swapped = (RESOURCE_EXCHANGE_ENABLED ? (plan.level_up?.exchange || 0) : 0) * (raw === 'mineral_sand' ? 1 : raw === 'wood_block' ? -1 : 0);
     const rate = (plan.byproduct_rates || []).filter(([resource]) => byproductItemOf(resource) === raw).reduce((sum, [, v]) => sum + v, 0) + swapped;
     if (!(rate > 0)) return '';
     const rawSeconds = need / rate;
