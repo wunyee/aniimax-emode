@@ -2265,6 +2265,9 @@ const ITEM_NAMES = {
     premium_river_washed_stones: 'Premium River-Washed Stones',
     sugar_roasted_chestnuts: 'Sugar-Roasted Chestnuts',
     flowers_in_a_bottle: 'Flowers in a Bottle',
+    faux_wood_frame: 'Faux-Wood Frame',
+    salt_preserved_starfruit: 'Salt-Preserved Starfruit',
+    sweet_and_savory_mashed_potatoes: 'Sweet-and-Savory Mashed Potatoes',
 };
 
 function isLevelUpStrategy() {
@@ -5331,11 +5334,17 @@ async function runFindPlan() {
     if (pendingWorkerRequests.size > 0) restartWorker();
     try {
         const input = getPlanInputValues();
-        const farmland = (input.facilities['Farmland'] || []).reduce((sum, t) => sum + t.count, 0);
-        const wanted = Object.values(input.season_min_plots).reduce((sum, plots) => sum + plots, 0);
-        if (wanted > farmland) {
-            throw new Error(translate(`Season crops to keep growing take {wanted} Farmland plots, but you have {farmland}.`)
-                .replace('{wanted}', wanted).replace('{farmland}', farmland));
+        const wantedByFacility = {};
+        for (const [crop, plots] of Object.entries(input.season_min_plots)) {
+            const facility = recipeIndex.find(r => r.name === crop && r.season)?.facility || 'Farmland';
+            wantedByFacility[facility] = (wantedByFacility[facility] || 0) + plots;
+        }
+        for (const [facility, wanted] of Object.entries(wantedByFacility)) {
+            const have = (input.facilities[facility] || []).reduce((sum, t) => sum + t.count, 0);
+            if (wanted > have) {
+                throw new Error(translate('Season crops to keep growing take {wanted} {facility} plots, but you have {have}.')
+                    .replace('{wanted}', wanted).replace('{facility}', translate(facility)).replace('{have}', have));
+            }
         }
         const wheat = minPlotsWheatPerDay(input.season_min_plots);
         if (input.season_currency_per_day !== null && wheat > input.season_currency_per_day * (1 + 1e-9)) {

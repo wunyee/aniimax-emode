@@ -68,6 +68,7 @@
                                         <option value="2000">2000W (Lv.3 ×2: RV 16–17)</option>
                                         <option value="3600">3600W (Lv.4 ×3: RV 18–19)</option>
                                         <option value="4500">4500W (Lv.5 ×3: RV 20–22)</option>
+                                        <option value="5400">5400W (Lv.6 ×3: RV 23–25)</option>
                                     </select>
                                 </div>
                                 <div class="input-field emode-simple-rate" id="emode-simple-rate-field">
@@ -117,7 +118,7 @@
 
                     <div class="modules-grid">
                         <div class="module-card">
-                            <h4>Ecological Module <span class="info-icon" data-tooltip="Lv.1: Quick Wheat&#10;Lv.2: Quick Bamboo&#10;Lv.3: Quick Potato&#10;Lv.4: Quick Lemon&#10;Lv.5: Quick Rice&#10;Lv.6: Quick Maple Syrup&#10;Lv.7: Quick Strawberry&#10;Lv.8: Quick Coconut&#10;Lv.9: Quick Agave">?</span></h4>
+                            <h4>Ecological Module <span class="info-icon" data-tooltip="Lv.1: Quick Wheat&#10;Lv.2: Quick Bamboo&#10;Lv.3: Quick Potato&#10;Lv.4: Quick Lemon&#10;Lv.5: Quick Rice&#10;Lv.6: Quick Maple Syrup&#10;Lv.7: Quick Strawberry&#10;Lv.8: Quick Coconut&#10;Lv.9: Quick Agave&#10;Lv.10: Quick Cocoa">?</span></h4>
                             <div class="input-field">
                                 <label for="ecological-module-level">Level</label>
                                 <input type="number" id="ecological-module-level" value="0" min="0" max="10">
@@ -133,15 +134,15 @@
                         </div>
 
                         <div class="module-card">
-                            <h4>Resource Detector <span class="info-icon" data-tooltip="Lv.1: Quick Well Water&#10;Lv.2: Quick Sea Salt&#10;Lv.3: Quick Aromathyst&#10;Lv.4: Quick Fresh Water&#10;Lv.5: Quick Wool&#10;Lv.6: Quick Deep Rock Spring Water&#10;Lv.7: Quick Natural Mineral Spring Water&#10;Lv.8: Quick Scales&#10;Lv.9: Quick Pearl&#10;Lv.10: Quick Snowmelt Cold Spring">?</span></h4>
+                            <h4>Resource Detector <span class="info-icon" data-tooltip="Lv.1: Quick Well Water&#10;Lv.2: Quick Sea Salt&#10;Lv.3: Quick Aromathyst&#10;Lv.4: Quick Fresh Water&#10;Lv.5: Quick Wool&#10;Lv.6: Quick Deep Rock Spring Water&#10;Lv.7: Quick Natural Mineral Spring Water&#10;Lv.8: Quick Scales&#10;Lv.9: Quick Pearl&#10;Lv.10: Quick Snowmelt Cold Spring&#10;Lv.11: Quick Sweet Cone&#10;Lv.12: Quick Petals&#10;Lv.13: Quick Shimmering Conch Shards">?</span></h4>
                             <div class="input-field">
                                 <label for="resource-detector-level">Level</label>
-                                <input type="number" id="resource-detector-level" value="0" min="0" max="10">
+                                <input type="number" id="resource-detector-level" value="0" min="0" max="13">
                             </div>
                         </div>
 
                         <div class="module-card">
-                            <h4>Crafting Module <span class="info-icon" data-tooltip="Lv.1: Premium River-Washed Stones&#10;Lv.2: Premium Rose Freshener&#10;Lv.3: Advanced Lemon Incense&#10;Lv.4: Advanced Wind Chime&#10;Lv.5: Premium Soap&#10;Lv.6: Advanced Gemstone Dust&#10;Lv.7: Premium Mixed Perfume&#10;Lv.8: Premium Quicksilver Springstone">?</span></h4>
+                            <h4>Crafting Module <span class="info-icon" data-tooltip="Lv.1: Premium River-Washed Stones&#10;Lv.2: Premium Rose Freshener&#10;Lv.3: Advanced Lemon Incense&#10;Lv.4: Advanced Wind Chime&#10;Lv.5: Premium Soap&#10;Lv.6: Advanced Gemstone Dust&#10;Lv.7: Premium Mixed Perfume&#10;Lv.8: Premium Quicksilver Springstone&#10;Lv.9: Premium Shimmering Conch Shawl">?</span></h4>
                             <div class="input-field">
                                 <label for="crafting-module-level">Level</label>
                                 <input type="number" id="crafting-module-level" value="0" min="0" max="10">
@@ -150,7 +151,7 @@
                     </div>
 
                     <div class="emode-section">
-                        <h3>Electric Mode (E-mode) <span class="info-icon" data-tooltip="Unlocked at RV 12. Electrified facilities operate automatically using power and do not require Aniimo workers. Each Crackle Generator gives 600W (Lv.1) up to 1500W (Lv.5); RV 15 allows two and RV 18 three, all powering the same grid. Actual production time = Base E-mode Time / (Power Supply Rate %).">?</span></h3>
+                        <h3>Electric Mode (E-mode) <span class="info-icon" data-tooltip="Unlocked at RV 12. Electrified facilities operate automatically using power and do not require Aniimo workers. Each Crackle Generator gives 600W (Lv.1) up to 1800W (Lv.6); RV 15 allows two and RV 18 three, all powering the same grid. Actual production time = Base E-mode Time / (Power Supply Rate %).">?</span></h3>
                         <p class="hint">Electrify processing facilities. Electrified units run automatically without needing Aniimo workers.</p>
                         <div class="power-gauge-container" id="advanced-power-gauge-container">
                             <div class="power-gauge-header">
@@ -171,6 +172,7 @@
                                     <option value="2000">2000W (Lv.3 ×2: RV 16–17)</option>
                                     <option value="3600">3600W (Lv.4 ×3: RV 18–19)</option>
                                     <option value="4500">4500W (Lv.5 ×3: RV 20–22)</option>
+                                    <option value="5400">5400W (Lv.6 ×3: RV 23–25)</option>
                                 </select>
                             </div>
                             <div class="input-field emode-rate-field">
@@ -271,6 +273,7 @@
                         <span class="switch-track" aria-hidden="true"></span>
                         <span class="season-title" data-season="harvest_moon_festival">Harvest Moon Festival</span>
                         <span class="season-title" data-season="magical_wonder_night" hidden>Magical Wonder Night</span>
+                        <span class="season-title" data-season="starfrost_ode" hidden>Starfrost Ode</span>
                     </label>
                     <div id="season-config" hidden>
                         <div class="input-field">
@@ -278,17 +281,19 @@
                             <select id="season-id">
                                 <option value="harvest_moon_festival">Harvest Moon Festival</option>
                                 <option value="magical_wonder_night">Magical Wonder Night</option>
+                                <option value="starfrost_ode">Starfrost Ode</option>
                             </select>
                         </div>
                         <p class="hint small">Picked by today's date: the season running now, or the next one. Seasons come round again, so the others stay here.</p>
                         <p class="hint" data-season="harvest_moon_festival">A seasonal event with its own currency, Moonray Wheat, which buys the season's seeds. Keeping enough wheat on hand is up to you; plans show how much their seeds use. Season items also earn Harvest Moon Points, which you can rank under Priorities.</p>
                         <p class="hint" data-season="magical_wonder_night" hidden>A seasonal event with its own currency, Weird Jelly Beans, which buys the season's seeds. Keeping enough on hand is up to you; plans show how much their seeds use. Season items also earn Whimsy Points, which you can rank under Priorities. Its crops need Adequate conditions, from a Sunlamp.</p>
+                        <p class="hint" data-season="starfrost_ode" hidden>A seasonal event with its own currency, Frostbell Fruit, which buys the season's seeds. Keeping enough on hand is up to you; plans show how much their seeds use. Season items also earn Joy Points, which you can rank under Priorities. Baby Ginger grows on Farmland (needs Warm); Frostpine Needles grow on Woodland (needs Adequate).</p>
                         <div class="input-field">
-                            <label for="season-currency-per-day"><span data-season="harvest_moon_festival">Moonray Wheat you can spend on seeds a day</span><span data-season="magical_wonder_night" hidden>Weird Jelly Beans you can spend on seeds a day</span></label>
+                            <label for="season-currency-per-day"><span data-season="harvest_moon_festival">Moonray Wheat you can spend on seeds a day</span><span data-season="magical_wonder_night" hidden>Weird Jelly Beans you can spend on seeds a day</span><span data-season="starfrost_ode" hidden>Frostbell Fruit you can spend on seeds a day</span></label>
                             <input type="number" id="season-currency-per-day" min="0" placeholder="No limit">
                         </div>
                         <p class="assume-title">Season crops to keep growing</p>
-                        <p class="hint small">The fewest Farmland plots to keep growing each season crop, e.g. to find its variants for season quests. Plans grow at least this many, even when something else would earn more.</p>
+                        <p class="hint small">The fewest plots to keep growing each season crop, e.g. to find its variants for season quests. Plans grow at least this many, even when something else would earn more.</p>
                         <div class="input-row" data-season="harvest_moon_festival">
                             <div class="input-field">
                                 <label for="season-min-moondew_radish">Moondew Radish</label>
@@ -307,6 +312,16 @@
                             <div class="input-field">
                                 <label for="season-min-memory_lanternfruit">Memory Lanternfruit</label>
                                 <input type="number" id="season-min-memory_lanternfruit" min="0" step="1" placeholder="0">
+                            </div>
+                        </div>
+                        <div class="input-row" data-season="starfrost_ode" hidden>
+                            <div class="input-field">
+                                <label for="season-min-baby_ginger">Baby Ginger</label>
+                                <input type="number" id="season-min-baby_ginger" min="0" step="1" placeholder="0">
+                            </div>
+                            <div class="input-field">
+                                <label for="season-min-frostpine_needles">Frostpine Needles</label>
+                                <input type="number" id="season-min-frostpine_needles" min="0" step="1" placeholder="0">
                             </div>
                         </div>
                         <p class="assume-title">Recipe Notes</p>

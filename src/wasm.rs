@@ -175,9 +175,10 @@ fn format_time(seconds: f64) -> String {
 /// This embeds the CSV data directly into the WASM binary.
 /// Every Home season the web build knows, by the id the page sends (see `SEASONS` in
 /// web/facility-config.js), with its recipes. Seasons come round again, so none is ever dropped.
-const SEASONS: [(&str, &str); 2] = [
+const SEASONS: [(&str, &str); 3] = [
     ("harvest_moon_festival", include_str!("../data/harvest_moon_festival.csv")),
     ("magical_wonder_night", include_str!("../data/magical_wonder_night.csv")),
+    ("starfrost_ode", include_str!("../data/starfrost_ode.csv")),
 ];
 
 /// The season the page names, or the first one when it names none (pages from before there were

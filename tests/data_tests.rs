@@ -108,7 +108,7 @@ fn test_currency_types() {
 const KNOWN_MISSING_INGREDIENTS: &[&str] = &[];
 
 /// Every Home season's CSV; seasons come round again, so each one stays in the data.
-const SEASON_FILES: [&str; 2] = ["harvest_moon_festival.csv", "magical_wonder_night.csv"];
+const SEASON_FILES: [&str; 3] = ["harvest_moon_festival.csv", "magical_wonder_night.csv", "starfrost_ode.csv"];
 
 /// Every item, with every season's (see `SEASON_FILES`), which the checks cover too.
 fn load_items() -> Option<Vec<aniimax::models::ProductionItem>> {
@@ -199,7 +199,7 @@ fn test_item_values_are_in_range() {
         }
         if let Some((module, level)) = &item.module_requirement {
             assert!(MODULES.contains(&module.as_str()), "{name} needs unknown module {module:?}");
-            assert!((1..=10).contains(level), "{name} needs {module} level {level}");
+            assert!((1..=15).contains(level), "{name} needs {module} level {level}");
         }
         match (&item.raw_materials, &item.required_amount) {
             (Some(mats), Some(amounts)) => {
