@@ -575,7 +575,18 @@ fn build_model<'a>(
             _ => {}
         }
     }
-    for terms in balance.into_values() {
+    // High-tier level-up materials (e.g. Faux-Wood Frame, Ceramoclast Component) run at ~1e-4/s,
+    // each unit taking up to 8192 Wood Blocks or Mineral Sand. In units/second, a solver's ~1e-6
+    // primal feasibility tolerance can inflate the level-up pace by ~0.5% (making the follow-up
+    // earn solve infeasible); scaling their balance rows to units/hour keeps the coefficients
+    // within the model's existing range while shrinking that slack by 3600x.
+    const LEVEL_UP_BALANCE_SCALE: f64 = 3_600.0;
+    for (name, mut terms) in balance {
+        if all.get(name).is_some_and(|i| is_level_up_material(i)) {
+            for (_, coeff) in &mut terms {
+                *coeff *= LEVEL_UP_BALANCE_SCALE;
+            }
+        }
         model.constrain(terms, ComparisonOp::Ge, 0.0);
     }
 
