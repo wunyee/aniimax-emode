@@ -191,9 +191,12 @@ def main():
     unknown = set(names) - known
     if unknown:
         sys.exit(f"home_ability_data has abilities this script doesn't know: {sorted(unknown)}")
+    # Ability 1102 was renamed from "Leisure" to "Play" in build 4263658; keep the CSV column "Leisure".
+    allowed = {1102: {"Leisure", "Play"}}
     for aid, col in ABILITIES:
-        if en(names[aid]["name"]) != col:
-            sys.exit(f"ability {aid} is now {en(names[aid]['name'])!r}, expected {col!r}")
+        got = en(names[aid]["name"])
+        if got not in allowed.get(aid, {col}):
+            sys.exit(f"ability {aid} is now {got!r}, expected {col!r}")
 
     forms = db.root_table("pet_form_type_data")
     numbers = db.root_table("pet_research_id_to_number")

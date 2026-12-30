@@ -34,7 +34,7 @@ export const FACILITIES = [
     {
         name: 'Mine', slug: 'mine', defaultCount: 1, category: 'Materials', hasWorker: true, ability: 'Earth', personality: 'Playful', supportsEmode: true,
         unlocks: { 1: 3, 2: 6, 3: 9, 4: 12, 5: 15, 6: 18, 7: 21 },
-        counts: [0, 0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10],
+        counts: [0, 0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 11],
         tooltip: "Lv.1: Rock&#10;Lv.2: Clay&#10;Lv.3: Shell&#10;Lv.4: Copper Ore&#10;Lv.5: Quartz Ore&#10;Lv.6: Gem&#10;Lv.7: Silver Ore&#10;Also yields Mineral Sand."
     },
     {
@@ -376,9 +376,9 @@ export const LEVEL_UP_COSTS = {
     // build 4057889's files say the same.
     21: { coins: 34300000, items: [['densified_timber_component', 830], ['microcrystalline_ore_plate', 460]] },
     22: { coins: 52600000, items: [['densified_timber_component', 1190], ['microcrystalline_ore_plate', 1320]] },
-    23: { coins: 98830000, items: [['faux_wood_frame', 370], ['ceramoclast_component', 390]] },
-    24: { coins: 125750000, items: [['faux_wood_frame', 690], ['ceramoclast_component', 460]] },
-    25: { coins: 152970000, items: [['faux_wood_frame', 830], ['ceramoclast_component', 520]] },
+    23: { coins: 98830000, items: [['faux_wood_frame', 370], ['ceramoclast_component', 340]] },
+    24: { coins: 125750000, items: [['faux_wood_frame', 690], ['ceramoclast_component', 360]] },
+    25: { coins: 152970000, items: [['faux_wood_frame', 830], ['ceramoclast_component', 390]] },
 };
 
 // The Woodworking Bench and Chimney Kiln chains, lowest tier first: what a player might have in
